@@ -6,6 +6,7 @@ COPY patches patches
 COPY apps/api/package.json apps/api/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/authorization/package.json packages/authorization/package.json
+COPY packages/campaigns/package.json packages/campaigns/package.json
 COPY packages/command-execution/package.json packages/command-execution/package.json
 COPY packages/commerce/package.json packages/commerce/package.json
 COPY packages/connectors/package.json packages/connectors/package.json
