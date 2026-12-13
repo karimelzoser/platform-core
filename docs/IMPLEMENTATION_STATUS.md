@@ -1,14 +1,14 @@
 # Implementation Status
 
-**Last reconciled:** 2026-10-12
+**Last reconciled:** 2026-12-13
 
 **Overall release state:** IN PROGRESS — engineering alpha, not a production release candidate.
 
-**Reviewed `main`:** `9c1dfd7d51d8e21f5ab5209c5a413b81105cdf4f` — merged Recovery production closure.
+**Reviewed `main`:** `31f82141abbb9b8a955b7b0e6ba0b45308b2d561` — merged Sales production closure.
 
-**Main CI evidence:** Continuous Integration #551 (`38153985259`) passed the mandatory repository gates on that exact merged SHA. Scheduled development-preview availability also passed for this repository generation.
+**Main CI evidence:** the Sales merge commit records green Continuous Integration #651 for the Sales repository closure. Recovery previously passed Continuous Integration #551 (`38153985259`).
 
-**Current product workstream:** Sales on `codex/sales-production-closure-20261012`.
+**Current product workstream:** Campaigns on `codex/campaigns-production-closure-20261213` (local branch, not pushed, no exact-head CI yet).
 
 **Requested Render preview:** not provisioned yet. The connected Render account exposes workspace `Preneura`, but isolated Postgres creation currently returns account-level `402 Payment information is required`. Repository implementation continues independently; this external hosting condition is not production or repository evidence.
 
@@ -36,22 +36,23 @@ Merged as `9c1dfd7d51d8e21f5ab5209c5a413b81105cdf4f`; main CI #551 (`38153985259
 
 Real provider delivery transports, production consent/provider policy evidence and final cross-product ROI/analytics remain later program gates.
 
-## Sales — IN PROGRESS / CURRENT
+### Sales — COMPLETE repository gate
 
-Branch `codex/sales-production-closure-20261012` is based on green Recovery main.
+Merged as `31f82141abbb9b8a955b7b0e6ba0b45308b2d561`; the merge commit records green CI #651. Repository scope includes CRM-referenced leads, qualification, configurable pipelines/stages, opportunities/activities, tenant-qualified schema/RLS/guards, protected API/UI, and two-tenant RLS, lifecycle and browser evidence.
 
-Implemented on the branch so far:
+## Campaigns — IN PROGRESS / CURRENT
 
-- migration `0046_sales.sql` with tenant-scoped pipelines, stages, leads, opportunities, activities and append-only stage history;
-- composite tenant-qualified links to canonical `crm.customers`, `identity.memberships` and optional `commerce.orders`;
-- stage/pipeline and terminal-state database guards;
-- FORCE RLS and tenant-isolation policies across the Sales domain;
-- protected `SalesService` / `SalesController` command surface for pipeline creation, lead qualification, opportunity lifecycle and activities;
-- idempotency/audit/outbox through the canonical `CommandExecutor` path;
-- responsive `/sales` operator workspace with configurable pipeline builder;
-- two-tenant RLS test, application lifecycle test and protected browser journey.
+Branch `codex/campaigns-production-closure-20261213` is based on merged Sales main and is not pushed.
 
-Sales is not complete until exact-head migrations/RLS, build/type/lint, lifecycle, protected browser, image/security, AI and secret-scan jobs are green and the reviewed PR is merged, followed by main verification.
+Implemented on the branch:
+
+- migrations `0048_campaigns.sql` and `0049_messaging_provider_identity_nulls.sql` with tenant-qualified audiences, suppressions, campaigns, frozen runs/recipients, append-only events/attributions/timeline, FORCE RLS and snapshot guards;
+- consent/suppression decisions frozen at schedule and re-checked at dispatch; unknown consent is never permission, and recipients without a dispatchable canonical Messaging conversation are recorded as skipped rather than sent through a parallel backend;
+- scheduling/timezones/send windows, deterministic recipient identity, batching/rate limits, approval-gated launch/pause/resume/cancel, Messaging dispatch saga with no duplicate send on retry, receipt sync, usage metering and conversion attribution;
+- Temporal schedule coordination, protected `/v1/campaigns` API and responsive `/campaigns` operator workspace;
+- unit, two-tenant RLS, application lifecycle and browser-journey tests.
+
+Campaigns is not complete until exact-head migrations/RLS, build/type/lint, lifecycle, protected browser, image/security, AI and secret-scan jobs are green and the reviewed PR is merged, followed by main verification. Real provider adapters, template/broadcast initiation, provider bounce/click receipts and complete Temporal failure evidence remain open.
 
 ## Strong foundations already on main
 
@@ -70,8 +71,7 @@ Sales is not complete until exact-head migrations/RLS, build/type/lint, lifecycl
 
 ### Business domains
 
-- Sales — CURRENT.
-- Campaigns.
+- Campaigns — CURRENT (branch implementation; CI/provider gates remain).
 - Final CRM / Customer 360 / Unified Inbox / Tickets / SLA closure.
 - Commerce/Shipping real-provider and complete operator gaps beyond existing repository gates.
 

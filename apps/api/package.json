@@ -15,6 +15,7 @@
     "@nestjs/platform-fastify": "11.2.7",
     "@platform/auth": "workspace:*",
     "@platform/authorization": "workspace:*",
+    "@platform/campaigns": "workspace:*",
     "@platform/command-execution": "workspace:*",
     "@platform/commerce": "workspace:*",
     "@platform/connectors": "workspace:*",

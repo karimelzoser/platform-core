@@ -22,6 +22,7 @@ import { OutboxPublisher } from './outbox-publisher.js';
 import { ProviderActionProcessor } from './provider-action-processor.js';
 import { TicketSlaProcessor } from './ticket-sla-processor.js';
 import { WebhookSubscriptionProcessor } from './webhook-subscription-processor.js';
+import { startCampaignOrchestrator } from './campaigns-orchestrator.js';
 import { startRecoveryOrchestrator } from './recovery-orchestrator.js';
 
 const environmentSchema = z.object({
@@ -49,7 +50,19 @@ async function main(): Promise<void> {
       'Production worker requires TEMPORAL_ADDRESS for durable Recovery coordination',
     );
   }
-  const nats = await connect({ servers: environment.NATS_URL, name: 'platform-worker' });
+  // nats.js 2.29 misparses credentialed URLs (user:pass@host looks like an
+  // IPv6 literal to its server parser), so pass credentials as options.
+  const natsUrl = new URL(environment.NATS_URL);
+  const nats = await connect({
+    servers: natsUrl.host,
+    name: 'platform-worker',
+    ...(natsUrl.username
+      ? {
+          user: decodeURIComponent(natsUrl.username),
+          pass: decodeURIComponent(natsUrl.password),
+        }
+      : {}),
+  });
   const db = createDatabase(environment.DATABASE_URL);
   const publisher = new OutboxPublisher(db, nats, `${hostname()}-${String(process.pid)}`);
   const workerId = `${hostname()}-${String(process.pid)}`;
@@ -81,6 +94,15 @@ async function main(): Promise<void> {
         opaUrl: environment.OPA_URL,
       })
     : undefined;
+  const campaignOrchestrator = environment.TEMPORAL_ADDRESS
+    ? await startCampaignOrchestrator({
+        database: db,
+        nats,
+        address: environment.TEMPORAL_ADDRESS,
+        namespace: environment.TEMPORAL_NAMESPACE,
+        opaUrl: environment.OPA_URL,
+      })
+    : undefined;
   let nextSlaEvaluationAt = 0;
   const startedAt = new Date().toISOString();
   const healthServer = createServer((request, response) => {
@@ -88,7 +110,9 @@ async function main(): Promise<void> {
       response.writeHead(404).end();
       return;
     }
-    const ready = !recoveryOrchestrator || recoveryOrchestrator.ready();
+    const ready =
+      (!recoveryOrchestrator || recoveryOrchestrator.ready()) &&
+      (!campaignOrchestrator || campaignOrchestrator.ready());
     response.writeHead(ready ? 200 : 503, { 'content-type': 'application/json; charset=utf-8' });
     response.end(
       JSON.stringify({
@@ -115,12 +139,14 @@ async function main(): Promise<void> {
       healthPort: environment.WORKER_HEALTH_PORT,
       slaEvaluationIntervalMs: environment.SLA_EVALUATION_INTERVAL_MS,
       recoveryCoordination: recoveryOrchestrator ? 'enabled' : 'not_configured_development_only',
+      campaignCoordination: campaignOrchestrator ? 'enabled' : 'not_configured_development_only',
     }),
   );
   const shutdown = new AbortController();
   const close = async (): Promise<void> => {
     shutdown.abort();
     await recoveryOrchestrator?.close();
+    await campaignOrchestrator?.close();
     await Promise.all([
       nats.drain(),
       destroyDatabase(db),

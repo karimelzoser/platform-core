@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@platform/authorization": "workspace:*",
+    "@platform/campaigns": "workspace:*",
     "@platform/command-execution": "workspace:*",
     "@platform/connectors": "workspace:*",
     "@platform/contracts": "workspace:*",

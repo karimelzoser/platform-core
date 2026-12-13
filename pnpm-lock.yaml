@@ -93,6 +93,9 @@ importers:
       '@platform/authorization':
         specifier: workspace:*
         version: link:../../packages/authorization
+      '@platform/campaigns':
+        specifier: workspace:*
+        version: link:../../packages/campaigns
       '@platform/command-execution':
         specifier: workspace:*
         version: link:../../packages/command-execution
@@ -160,6 +163,9 @@ importers:
       '@platform/authorization':
         specifier: workspace:*
         version: link:../../packages/authorization
+      '@platform/campaigns':
+        specifier: workspace:*
+        version: link:../../packages/campaigns
       '@platform/command-execution':
         specifier: workspace:*
         version: link:../../packages/command-execution
@@ -290,6 +296,18 @@ importers:
 
   packages/media:
     dependencies:
+      zod:
+        specifier: 3.24.1
+        version: 3.24.1
+
+  packages/campaigns:
+    dependencies:
+      '@platform/command-execution':
+        specifier: workspace:*
+        version: link:../command-execution
+      '@platform/database':
+        specifier: workspace:*
+        version: link:../database
       zod:
         specifier: 3.24.1
         version: 3.24.1
