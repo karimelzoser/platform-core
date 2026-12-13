@@ -16,13 +16,13 @@ import type {
   IdentitySubjectContext,
 } from './authenticated-context.service.js';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const localeSchema = z
   .string()
   .trim()
   .regex(/^[a-z]{2}(-[A-Z]{2})?$/u);
 const timezoneSchema = z.string().trim().min(1).max(100);
-const emailSchema = z.string().trim().toLowerCase().email().max(320);
+const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(320));
 const roleCodeSchema = z
   .string()
   .trim()

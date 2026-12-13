@@ -7,9 +7,9 @@ import { sql, withTenantTransaction, type PlatformDatabase } from '@platform/dat
 import { z } from 'zod';
 
 export const recoveryWorkflowReferenceSchema = z.object({
-  tenantId: z.string().uuid(),
-  opportunityId: z.string().uuid(),
-  creationEventId: z.string().uuid(),
+  tenantId: z.guid(),
+  opportunityId: z.guid(),
+  creationEventId: z.guid(),
   workflowId: z.string().min(1).max(500),
 });
 export type RecoveryWorkflowReference = z.infer<typeof recoveryWorkflowReferenceSchema>;
@@ -19,7 +19,7 @@ export interface RecoveryWorkflowSnapshot {
 }
 
 export function recoveryWorkflowId(tenantId: string, sourceOrderId: string): string {
-  return `recovery:${z.string().uuid().parse(tenantId)}:${z.string().uuid().parse(sourceOrderId)}`;
+  return `recovery:${z.guid().parse(tenantId)}:${z.guid().parse(sourceOrderId)}`;
 }
 
 export function recoveryIsTerminal(status: string): boolean {
@@ -66,7 +66,7 @@ export class RecoveryLifecycleCommands {
     idempotencyKey: string,
     opportunityId: string,
   ): Promise<CommandResult<{ opportunityId: string; status: string }>> {
-    const id = z.string().uuid().parse(opportunityId);
+    const id = z.guid().parse(opportunityId);
     return this.commands.execute(
       {
         action: 'recovery.opportunity.expire',

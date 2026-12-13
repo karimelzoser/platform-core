@@ -158,15 +158,15 @@ export type CreateTagInput = z.input<typeof createTagSchema>;
 
 const bulkTagAssignmentSchema = z
   .object({
-    tagId: z.string().uuid(),
-    customerIds: z.array(z.string().uuid()).min(1).max(100),
+    tagId: z.guid(),
+    customerIds: z.array(z.guid()).min(1).max(100),
   })
   .transform((input) => ({ ...input, customerIds: [...new Set(input.customerIds)].toSorted() }));
 
 export type BulkTagAssignmentInput = z.input<typeof bulkTagAssignmentSchema>;
 
 const suppressCustomerChannelSchema = z.object({
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   channel: preferenceChannelSchema,
   reason: z.string().trim().min(3).max(500),
 });
@@ -184,7 +184,7 @@ const createDynamicSegmentSchema = z.object({
   name: z.string().trim().min(1).max(100),
   description: z.string().trim().max(500).optional(),
   allTagIds: z
-    .array(z.string().uuid())
+    .array(z.guid())
     .min(1)
     .max(20)
     .transform((ids) => [...new Set(ids)].toSorted()),
@@ -193,8 +193,8 @@ const createDynamicSegmentSchema = z.object({
 export type CreateDynamicSegmentInput = z.input<typeof createDynamicSegmentSchema>;
 
 const mergeCustomerSchema = z.object({
-  sourceCustomerId: z.string().uuid(),
-  targetCustomerId: z.string().uuid(),
+  sourceCustomerId: z.guid(),
+  targetCustomerId: z.guid(),
   reason: z.string().trim().min(3).max(1_000),
 });
 
@@ -446,7 +446,7 @@ export class CustomerService {
     context: TenantRequestContext,
     customerId: string,
   ): Promise<readonly CustomerTimelineItem[]> {
-    const validatedCustomerId = z.string().uuid().parse(customerId);
+    const validatedCustomerId = z.guid().parse(customerId);
     return withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
         id: string;
@@ -606,7 +606,7 @@ export class CustomerService {
     segmentId: string,
     approvalId?: string,
   ): Promise<CommandResult<{ segmentId: string; memberCount: number }>> {
-    const validatedSegmentId = z.string().uuid().parse(segmentId);
+    const validatedSegmentId = z.guid().parse(segmentId);
     return this.commands.execute(
       {
         action: 'crm.segment.evaluate',
@@ -621,7 +621,7 @@ export class CustomerService {
             transaction,
           );
           const definition = segment.rows[0]?.definition as { allTagIds?: unknown } | undefined;
-          const tagIds = z.array(z.string().uuid()).min(1).max(20).safeParse(definition?.allTagIds);
+          const tagIds = z.array(z.guid()).min(1).max(20).safeParse(definition?.allTagIds);
           if (!tagIds.success) throw new Error('Dynamic segment definition is invalid');
           await sql`delete from crm.segment_memberships where segment_id = ${validatedSegmentId}::uuid and source = 'RULE'`.execute(
             transaction,
@@ -655,9 +655,7 @@ export class CustomerService {
     input: { segmentId: string; customerId: string },
     approvalId?: string,
   ): Promise<CommandResult<{ segmentId: string; customerId: string; assigned: boolean }>> {
-    const validated = z
-      .object({ segmentId: z.string().uuid(), customerId: z.string().uuid() })
-      .parse(input);
+    const validated = z.object({ segmentId: z.guid(), customerId: z.guid() }).parse(input);
     return this.commands.execute(
       {
         action: 'crm.segment.member.assign',
@@ -707,9 +705,7 @@ export class CustomerService {
     input: { customerId: string; tagId: string },
     approvalId?: string,
   ): Promise<CommandResult<{ customerId: string; tagId: string; assigned: boolean }>> {
-    const validated = z
-      .object({ customerId: z.string().uuid(), tagId: z.string().uuid() })
-      .parse(input);
+    const validated = z.object({ customerId: z.guid(), tagId: z.guid() }).parse(input);
     return this.commands.execute(
       {
         action: 'crm.customer.tag.assign',

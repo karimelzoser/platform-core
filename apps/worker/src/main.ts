@@ -31,9 +31,9 @@ const environmentSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
-  DATABASE_URL: z.string().url(),
-  NATS_URL: z.string().url(),
-  OPA_URL: z.string().url().default('http://127.0.0.1:8181'),
+  DATABASE_URL: z.url(),
+  NATS_URL: z.url(),
+  OPA_URL: z.url().default('http://127.0.0.1:8181'),
   TEMPORAL_ADDRESS: z.string().min(1).optional(),
   TEMPORAL_NAMESPACE: z.string().min(1).default('platform'),
   WORKER_HEALTH_PORT: z.coerce.number().default(3002),

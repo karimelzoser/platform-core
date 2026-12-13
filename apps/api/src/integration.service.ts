@@ -25,7 +25,7 @@ const connectInputSchema = z.object({
   displayName: z.string().trim().min(1).max(200),
   secretReference: z.string().trim().min(1).max(500),
   keyVersion: z.string().trim().min(1).max(100),
-  settings: z.record(z.unknown()).default({}),
+  settings: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type ConnectIntegrationInput = z.input<typeof connectInputSchema>;
@@ -39,20 +39,20 @@ export type SecretRotationInput = z.input<typeof secretRotationInputSchema>;
 
 const syncRunInputSchema = z.object({
   kind: z.enum(['INITIAL', 'INCREMENTAL', 'BACKFILL', 'RECONCILIATION', 'MANUAL']),
-  cursor: z.record(z.unknown()).default({}),
+  cursor: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type CreateIntegrationSyncRunInput = z.input<typeof syncRunInputSchema>;
 
 const webhookSubscriptionInputSchema = z.object({
-  callbackUrl: z.string().url().max(2_000),
+  callbackUrl: z.url().max(2_000),
 });
 
 export type CreateWebhookSubscriptionInput = z.input<typeof webhookSubscriptionInputSchema>;
 
 const providerActionInputSchema = z.object({
   actionType: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
-  input: z.record(z.unknown()).default({}),
+  input: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type CreateProviderActionInput = z.input<typeof providerActionInputSchema>;
@@ -264,7 +264,7 @@ export class IntegrationService {
     connectionId: string,
     approvalId?: string,
   ): Promise<CommandResult<{ connectionId: string; status: 'DISCONNECTED' }>> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     return this.commands.execute(
       {
         action: 'integrations.connection.disconnect',
@@ -299,7 +299,7 @@ export class IntegrationService {
     context: TenantRequestContext,
     connectionId: string,
   ): Promise<readonly IntegrationProviderAsset[]> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     return withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
         id: string;
@@ -326,7 +326,7 @@ export class IntegrationService {
     context: TenantRequestContext,
     connectionId: string,
   ): Promise<readonly IntegrationSyncRun[]> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     return withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
         id: string;
@@ -359,7 +359,7 @@ export class IntegrationService {
     context: TenantRequestContext,
     connectionId: string,
   ): Promise<readonly IntegrationWebhookSubscription[]> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     return withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
         id: string;
@@ -388,7 +388,7 @@ export class IntegrationService {
     context: TenantRequestContext,
     connectionId: string,
   ): Promise<readonly IntegrationProviderAction[]> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     return withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
         id: string;
@@ -432,7 +432,7 @@ export class IntegrationService {
     input: CreateProviderActionInput,
     approvalId?: string,
   ): Promise<CommandResult<{ providerActionId: string; state: 'QUEUED' }>> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     const validated = providerActionInputSchema.parse(input);
     const providerActionId = randomUUID();
     return this.commands.execute(
@@ -492,7 +492,7 @@ export class IntegrationService {
     input: CreateWebhookSubscriptionInput,
     approvalId?: string,
   ): Promise<CommandResult<{ subscriptionId: string; state: 'PENDING_REGISTER' }>> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     const validated = webhookSubscriptionInputSchema.parse(input);
     assertPublicHttpsCallback(validated.callbackUrl);
     const subscriptionId = randomUUID();
@@ -550,8 +550,8 @@ export class IntegrationService {
     subscriptionId: string,
     approvalId?: string,
   ): Promise<CommandResult<{ subscriptionId: string; state: 'PENDING_UNREGISTER' }>> {
-    const id = z.string().uuid().parse(connectionId);
-    const subscription = z.string().uuid().parse(subscriptionId);
+    const id = z.guid().parse(connectionId);
+    const subscription = z.guid().parse(subscriptionId);
     return this.commands.execute(
       {
         action: 'integrations.webhook.unsubscribe',
@@ -591,7 +591,7 @@ export class IntegrationService {
     input: CreateIntegrationSyncRunInput,
     approvalId?: string,
   ): Promise<CommandResult<{ syncRunId: string; state: 'QUEUED' }>> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     const validated = syncRunInputSchema.parse(input);
     const syncRunId = randomUUID();
     return this.commands.execute(
@@ -642,7 +642,7 @@ export class IntegrationService {
     connectionId: string,
     approvalId?: string,
   ): Promise<CommandResult<{ connectionId: string; assetCount: number }>> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     const target = await withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
         connector_key: string;
@@ -704,7 +704,7 @@ export class IntegrationService {
     input: SecretRotationInput,
     approvalId?: string,
   ): Promise<CommandResult<{ connectionId: string; keyVersion: string }>> {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     const validated = secretRotationInputSchema.parse(input);
     const target = await withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
@@ -791,7 +791,7 @@ export class IntegrationService {
       latencyMs: number | null;
     }>
   > {
-    const id = z.string().uuid().parse(connectionId);
+    const id = z.guid().parse(connectionId);
     const target = await withTenantTransaction(this.database, context, async (transaction) => {
       const result = await sql<{
         connector_key: string;

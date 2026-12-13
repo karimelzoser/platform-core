@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const keycloakClaimsSchema = z.object({
   sub: z.string().min(1),
   preferred_username: z.string().min(1).optional(),
-  email: z.string().email().optional(),
+  email: z.email().optional(),
   email_verified: z.boolean().optional(),
   given_name: z.string().min(1).optional(),
   family_name: z.string().min(1).optional(),

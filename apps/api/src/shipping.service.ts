@@ -12,8 +12,8 @@ import {
 } from '@platform/database';
 import { z } from 'zod';
 
-const uuidSchema = z.string().uuid();
-const metadataSchema = z.record(z.unknown()).default({});
+const uuidSchema = z.guid();
+const metadataSchema = z.record(z.string(), z.unknown()).default({});
 const countryCodeSchema = z
   .string()
   .trim()
@@ -78,7 +78,7 @@ const createShipmentSchema = z
     destination: destinationSchema,
     declaredValueMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     declaredValueCurrency: currencySchema.optional(),
-    estimatedDeliveryAt: z.string().datetime().optional(),
+    estimatedDeliveryAt: z.iso.datetime().optional(),
     metadata: metadataSchema,
     lines: z
       .array(
@@ -89,7 +89,11 @@ const createShipmentSchema = z
       )
       .min(1)
       .max(500),
-    packages: z.array(packageSchema).min(1).max(50).default([{}]),
+    packages: z
+      .array(packageSchema)
+      .min(1)
+      .max(50)
+      .default([{ metadata: {} }]),
   })
   .superRefine((input, context) => {
     if (
@@ -97,14 +101,14 @@ const createShipmentSchema = z
       Boolean(input.declaredValueCurrency === undefined)
     ) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['declaredValueMinor'],
         message: 'declaredValueMinor and declaredValueCurrency must be provided together',
       });
     }
     if (input.carrierServiceId && !input.carrierAccountId) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['carrierAccountId'],
         message: 'carrierAccountId is required when carrierServiceId is provided',
       });
@@ -147,7 +151,7 @@ const recordTrackingEventSchema = z.object({
   description: z.string().trim().min(1).max(4_000).optional(),
   locationName: z.string().trim().min(1).max(500).optional(),
   countryCode: countryCodeSchema.optional(),
-  occurredAt: z.string().datetime(),
+  occurredAt: z.iso.datetime(),
   sourceType: z.enum(['USER', 'SYSTEM', 'SERVICE', 'INTEGRATION']).default('INTEGRATION'),
   externalEventId: z.string().trim().min(1).max(500).optional(),
   dedupeKey: z.string().trim().min(1).max(300),
@@ -183,7 +187,7 @@ const openRescueCaseSchema = z.object({
   priority: rescuePrioritySchema.default('MEDIUM'),
   assignedActorId: uuidSchema.optional(),
   summary: z.string().trim().min(1).max(1_000),
-  dueAt: z.string().datetime().optional(),
+  dueAt: z.iso.datetime().optional(),
   metadata: metadataSchema,
 });
 export type OpenRescueCaseInput = z.input<typeof openRescueCaseSchema>;
@@ -195,7 +199,7 @@ const updateRescueCaseSchema = z.object({
   priority: rescuePrioritySchema.optional(),
   assignedActorId: uuidSchema.nullable().optional(),
   summary: z.string().trim().min(1).max(1_000).optional(),
-  dueAt: z.string().datetime().nullable().optional(),
+  dueAt: z.iso.datetime().nullable().optional(),
 });
 export type UpdateRescueCaseInput = z.input<typeof updateRescueCaseSchema>;
 
@@ -212,27 +216,27 @@ const queueProviderActionSchema = z
     shipmentId: uuidSchema,
     operation: providerOperationSchema,
     reason: z.string().trim().min(1).max(4_000).optional(),
-    scheduledAt: z.string().datetime().optional(),
+    scheduledAt: z.iso.datetime().optional(),
     destination: destinationSchema.optional(),
   })
   .superRefine((input, context) => {
     if (input.operation === 'CANCEL_SHIPMENT' && !input.reason) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['reason'],
         message: 'reason is required',
       });
     }
     if (input.operation === 'RESCHEDULE_DELIVERY' && !input.scheduledAt) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['scheduledAt'],
         message: 'scheduledAt is required',
       });
     }
     if (input.operation === 'UPDATE_DELIVERY_ADDRESS' && !input.destination) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['destination'],
         message: 'destination is required',
       });

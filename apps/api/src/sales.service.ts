@@ -7,7 +7,7 @@ import {
 import { sql, withTenantTransaction, type PlatformDatabase } from '@platform/database';
 import { z } from 'zod';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const currencySchema = z.string().regex(/^[A-Z]{3}$/);
 const pipelineInputSchema = z.object({
   name: z.string().trim().min(1).max(200),
@@ -46,7 +46,7 @@ const opportunityInputSchema = z.object({
   currencyCode: currencySchema,
   expectedValueMinor: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   probabilityBps: z.number().int().min(0).max(10000).optional(),
-  expectedCloseDate: z.string().date().optional(),
+  expectedCloseDate: z.iso.date().optional(),
 });
 const moveInputSchema = z.object({
   stageId: uuidSchema,
@@ -75,7 +75,7 @@ const activityInputSchema = z
     type: z.enum(['CALL', 'EMAIL', 'MEETING', 'NOTE', 'TASK']),
     subject: z.string().trim().min(1).max(240),
     body: z.string().trim().max(8000).optional(),
-    dueAt: z.string().datetime().optional(),
+    dueAt: z.iso.datetime().optional(),
   })
   .refine((input) => input.leadId || input.opportunityId, {
     message: 'Sales activity requires a lead or opportunity',

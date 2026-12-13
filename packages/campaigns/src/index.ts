@@ -11,10 +11,10 @@ export const campaignChannelSchema = z.enum(['EMAIL', 'WHATSAPP', 'MESSENGER', '
 export type CampaignChannel = z.infer<typeof campaignChannelSchema>;
 
 export const campaignWorkflowReferenceSchema = z.object({
-  tenantId: z.string().uuid(),
-  campaignId: z.string().uuid(),
-  runId: z.string().uuid(),
-  creationEventId: z.string().uuid(),
+  tenantId: z.guid(),
+  campaignId: z.guid(),
+  runId: z.guid(),
+  creationEventId: z.guid(),
   workflowId: z.string().min(1).max(500),
 });
 export type CampaignWorkflowReference = z.infer<typeof campaignWorkflowReferenceSchema>;
@@ -29,7 +29,7 @@ export interface CampaignRunSnapshot {
 }
 
 export function campaignWorkflowId(tenantId: string, runId: string): string {
-  return `campaigns:${z.string().uuid().parse(tenantId)}:${z.string().uuid().parse(runId)}`;
+  return `campaigns:${z.guid().parse(tenantId)}:${z.guid().parse(runId)}`;
 }
 
 export function campaignIsTerminal(status: string): boolean {
@@ -50,9 +50,9 @@ export function campaignRecipientKey(input: {
   return createHash('sha256')
     .update(
       [
-        z.string().uuid().parse(input.tenantId),
-        z.string().uuid().parse(input.runId),
-        z.string().uuid().parse(input.customerId),
+        z.guid().parse(input.tenantId),
+        z.guid().parse(input.runId),
+        z.guid().parse(input.customerId),
         campaignChannelSchema.parse(input.channel),
       ].join(':'),
     )

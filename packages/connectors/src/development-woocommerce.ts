@@ -21,16 +21,13 @@ const orderActionTypes = [
 
 const wooSettingsSchema = z.object({
   allowDevelopmentFixture: z.literal(true),
-  storeUrl: z
-    .string()
-    .url()
-    .refine((value) => value.startsWith('https://'), 'HTTPS required'),
+  storeUrl: z.url().refine((value) => value.startsWith('https://'), 'HTTPS required'),
 });
 
 const orderActionInputSchema = z.object({
-  canonicalOrderId: z.string().uuid(),
+  canonicalOrderId: z.guid(),
   externalOrderId: z.string().trim().min(1).max(500),
-  patch: z.record(z.unknown()).optional(),
+  patch: z.record(z.string(), z.unknown()).optional(),
 });
 
 function signature(rawBody: Uint8Array): string {
@@ -101,7 +98,7 @@ export const developmentWooCommerceConnector: Connector = {
   },
   normalizeWebhook({ headers, body }): Promise<WebhookEnvelope> {
     const { deliveryId, eventType } = this.identifyWebhook({ headers, body });
-    const parsedBody = z.record(z.unknown()).parse(body);
+    const parsedBody = z.record(z.string(), z.unknown()).parse(body);
     return Promise.resolve({
       deliveryId,
       eventType: `woocommerce.${eventType}`,

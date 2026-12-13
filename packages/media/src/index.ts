@@ -15,7 +15,7 @@ export const outboundAttachmentSchema = z.object({
 });
 export type OutboundAttachment = z.infer<typeof outboundAttachmentSchema>;
 export const mediaReferenceSchema = outboundAttachmentSchema.extend({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
 });
 export type MediaReference = z.infer<typeof mediaReferenceSchema>;
 export function localMediaPath(root: string, reference: MediaReference): string {

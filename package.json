@@ -47,7 +47,7 @@
       ]
     },
     "overrides": {
-      "fastify": "5.12.5",
+      "fastify": "5.12.9",
       "postcss": "8.5.29",
       "yaml": "2.8.3"
     },

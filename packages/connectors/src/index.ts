@@ -42,9 +42,9 @@ export function toConnectorError(error: unknown): ConnectorError {
 export const webhookEnvelopeSchema = z.object({
   deliveryId: z.string().min(1),
   eventType: z.string().min(1),
-  occurredAt: z.string().datetime().optional(),
+  occurredAt: z.iso.datetime().optional(),
   resource: z.object({ type: z.string().min(1), providerId: z.string().min(1) }),
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
 });
 
 export type WebhookEnvelope = z.infer<typeof webhookEnvelopeSchema>;
@@ -60,8 +60,8 @@ export const inboundMessagingWebhookSchema = z.object({
   providerConversationId: z.string().min(1).max(500),
   providerMessageId: z.string().min(1).max(500),
   body: z.string().min(1).max(20_000),
-  sentAt: z.string().datetime().optional(),
-  customerId: z.string().uuid().optional(),
+  sentAt: z.iso.datetime().optional(),
+  customerId: z.guid().optional(),
 });
 
 export type InboundMessagingWebhook = z.infer<typeof inboundMessagingWebhookSchema>;
@@ -81,7 +81,7 @@ export const messagingDeliveryReceiptSchema = z.object({
   kind: z.literal('messaging.delivery_receipt'),
   providerMessageId: z.string().min(1).max(500),
   status: z.enum(['SENT', 'DELIVERED', 'READ', 'FAILED']),
-  occurredAt: z.string().datetime().optional(),
+  occurredAt: z.iso.datetime().optional(),
   error: z.string().min(1).max(2000).optional(),
 });
 
@@ -100,10 +100,10 @@ export function parseMessagingDeliveryReceipt(
  */
 export const verifiedConsentWebhookSchema = z.object({
   kind: z.literal('crm.communication_consent_verified'),
-  customerId: z.string().uuid(),
+  customerId: z.guid(),
   channel: z.enum(['EMAIL', 'SMS', 'WHATSAPP', 'MESSENGER', 'INSTAGRAM', 'PUSH']),
   providerConsentId: z.string().min(1).max(500),
-  occurredAt: z.string().datetime().optional(),
+  occurredAt: z.iso.datetime().optional(),
 });
 
 export type VerifiedConsentWebhook = z.infer<typeof verifiedConsentWebhookSchema>;
@@ -115,7 +115,7 @@ export function parseVerifiedConsentWebhook(
 }
 
 export const outboundMessageRequestSchema = z.object({
-  connectionId: z.string().uuid(),
+  connectionId: z.guid(),
   providerConversationId: z.string().min(1).max(500),
   idempotencyKey: z.string().min(1).max(256),
   body: z.string().min(1).max(20_000),
@@ -126,7 +126,7 @@ export type OutboundMessageRequest = z.infer<typeof outboundMessageRequestSchema
 
 export const outboundMessageResultSchema = z.object({
   providerMessageId: z.string().min(1).max(500),
-  acceptedAt: z.string().datetime(),
+  acceptedAt: z.iso.datetime(),
 });
 
 export type OutboundMessageResult = z.infer<typeof outboundMessageResultSchema>;
@@ -136,23 +136,23 @@ export const providerAssetSchema = z.object({
   providerId: z.string().min(1).max(500),
   name: z.string().min(1).max(500).optional(),
   state: z.string().min(1).max(100).default('ACTIVE'),
-  attributes: z.record(z.unknown()).default({}),
+  attributes: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type ProviderAsset = z.infer<typeof providerAssetSchema>;
 
 export const integrationSyncRequestSchema = z.object({
-  connectionId: z.string().uuid(),
+  connectionId: z.guid(),
   kind: z.enum(['INITIAL', 'INCREMENTAL', 'BACKFILL', 'RECONCILIATION', 'MANUAL']),
-  cursor: z.record(z.unknown()).default({}),
-  settings: z.record(z.unknown()).default({}),
+  cursor: z.record(z.string(), z.unknown()).default({}),
+  settings: z.record(z.string(), z.unknown()).default({}),
   secretReference: z.string().min(1).max(500),
 });
 
 export type IntegrationSyncRequest = z.infer<typeof integrationSyncRequestSchema>;
 
 export const integrationSyncResultSchema = z.object({
-  cursor: z.record(z.unknown()).default({}),
+  cursor: z.record(z.string(), z.unknown()).default({}),
   pages: z.number().int().min(0).max(10_000),
   items: z.number().int().min(0).max(1_000_000),
   hasMore: z.boolean(),
@@ -161,9 +161,9 @@ export const integrationSyncResultSchema = z.object({
 export type IntegrationSyncResult = z.infer<typeof integrationSyncResultSchema>;
 
 export const webhookSubscriptionRequestSchema = z.object({
-  connectionId: z.string().uuid(),
-  callbackUrl: z.string().url().max(2_000),
-  settings: z.record(z.unknown()).default({}),
+  connectionId: z.guid(),
+  callbackUrl: z.url().max(2_000),
+  settings: z.record(z.string(), z.unknown()).default({}),
   secretReference: z.string().min(1).max(500),
 });
 
@@ -180,11 +180,11 @@ export type WebhookSubscriptionResult = z.infer<typeof webhookSubscriptionResult
  * first; only the worker invokes this interface after the command commits.
  */
 export const providerActionRequestSchema = z.object({
-  connectionId: z.string().uuid(),
+  connectionId: z.guid(),
   actionType: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
   idempotencyKey: z.string().min(1).max(256),
-  input: z.record(z.unknown()).default({}),
-  settings: z.record(z.unknown()).default({}),
+  input: z.record(z.string(), z.unknown()).default({}),
+  settings: z.record(z.string(), z.unknown()).default({}),
   secretReference: z.string().min(1).max(500),
 });
 
@@ -192,8 +192,8 @@ export type ProviderActionRequest = z.infer<typeof providerActionRequestSchema>;
 
 export const providerActionResultSchema = z.object({
   providerActionId: z.string().min(1).max(500),
-  result: z.record(z.unknown()).default({}),
-  completedAt: z.string().datetime(),
+  result: z.record(z.string(), z.unknown()).default({}),
+  completedAt: z.iso.datetime(),
 });
 
 export type ProviderActionResult = z.infer<typeof providerActionResultSchema>;

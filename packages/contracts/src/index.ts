@@ -6,7 +6,7 @@ export const riskSchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 
 export const boundedDimensionValueSchema = z.union([
   z.string().max(256),
-  z.number().finite(),
+  z.number(),
   z.boolean(),
   z.null(),
 ]);
@@ -16,13 +16,13 @@ export const boundedDimensionsSchema = z
   .superRefine((value, ctx) => {
     if (Object.keys(value).length > 32) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'bounded dimensions may contain at most 32 keys',
       });
     }
     if (Buffer.byteLength(JSON.stringify(value), 'utf8') > 4096) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'bounded dimensions may not exceed 4096 bytes',
       });
     }
@@ -73,11 +73,11 @@ export const operationalErrorSchema = z.object({
 export type OperationalError = z.infer<typeof operationalErrorSchema>;
 
 export const structuredLogSchema = z.object({
-  timestamp: z.string().datetime(),
+  timestamp: z.iso.datetime(),
   level: z.enum(['debug', 'info', 'warn', 'error']),
   event: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
   service: z.string().min(1).max(100),
-  tenantId: z.string().uuid().optional(),
+  tenantId: z.guid().optional(),
   requestId: z.string().min(1).max(300),
   correlationId: z.string().min(1).max(300),
   causationId: z.string().min(1).max(300).optional(),
@@ -106,17 +106,17 @@ export function encodeStructuredLog(entry: StructuredLog): string {
 }
 
 export const eventEnvelopeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: z.string().min(3),
   version: z.number().int().positive(),
-  tenantId: z.string().uuid(),
-  occurredAt: z.string().datetime(),
+  tenantId: z.guid(),
+  occurredAt: z.iso.datetime(),
   source: z.string().min(1),
   correlationId: z.string().min(1).optional(),
   causationId: z.string().min(1).optional(),
-  actor: z.object({ type: actorTypeSchema, id: z.string().uuid().optional() }),
+  actor: z.object({ type: actorTypeSchema, id: z.guid().optional() }),
   resource: z.object({ type: z.string().min(1), id: z.string().min(1) }),
-  data: z.record(z.unknown()),
+  data: z.record(z.string(), z.unknown()),
 });
 
 export type EventEnvelope = z.infer<typeof eventEnvelopeSchema>;
@@ -139,13 +139,13 @@ export type MeterDefinition = z.infer<typeof meterDefinitionSchema>;
 
 export const usageRecordSchema = z
   .object({
-    id: z.string().uuid(),
-    tenantId: z.string().uuid(),
+    id: z.guid(),
+    tenantId: z.guid(),
     meterKey: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
     meterVersion: z.number().int().positive(),
-    quantity: z.number().positive().finite(),
+    quantity: z.number().positive(),
     unit: z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/),
-    occurredAt: z.string().datetime(),
+    occurredAt: z.iso.datetime(),
     sourceType: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
     sourceId: z.string().min(1).max(300),
     resourceType: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/),
@@ -154,8 +154,8 @@ export const usageRecordSchema = z
       .string()
       .regex(/^[a-z][a-z0-9_.-]{0,127}$/)
       .optional(),
-    connectionId: z.string().uuid().optional(),
-    estimatedCost: z.number().nonnegative().finite().optional(),
+    connectionId: z.guid().optional(),
+    estimatedCost: z.number().nonnegative().optional(),
     costCurrency: z
       .string()
       .regex(/^[A-Z]{3}$/)
@@ -170,21 +170,21 @@ export const usageRecordSchema = z
     const hasCost = value.estimatedCost !== undefined || value.costCurrency !== undefined;
     if (hasCost && (value.estimatedCost === undefined || value.costCurrency === undefined)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'estimatedCost and costCurrency must be supplied together',
         path: ['estimatedCost'],
       });
     }
     if (!hasCost && value.costState !== 'NONE') {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'costState must be NONE when no cost is present',
         path: ['costState'],
       });
     }
     if (hasCost && value.costState === 'NONE') {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'costState must describe an estimated or finalized cost',
         path: ['costState'],
       });
@@ -194,10 +194,10 @@ export const usageRecordSchema = z
 export type UsageRecord = z.infer<typeof usageRecordSchema>;
 
 export const analyticsEventDimensionsSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   eventType: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
   eventVersion: z.number().int().positive(),
-  occurredAt: z.string().datetime(),
+  occurredAt: z.iso.datetime(),
   resourceType: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/),
   resourceId: z.string().min(1).max(300),
   correlationId: z.string().min(1).max(300),
@@ -214,9 +214,9 @@ export const approvalActionSchema = z.object({
   resource: z.object({
     type: z.string().min(1),
     id: z.string().min(1),
-    tenantId: z.string().uuid(),
+    tenantId: z.guid(),
   }),
-  input: z.record(z.unknown()),
+  input: z.record(z.string(), z.unknown()),
 });
 
 export type ApprovalAction = z.infer<typeof approvalActionSchema>;
@@ -244,8 +244,8 @@ export const connectorManifestSchema = z.object({
   version: z.string().min(1),
   category: z.enum(['COMMERCE', 'MESSAGING', 'SHIPPING', 'PAYMENT', 'EMAIL', 'GENERIC']),
   capabilities: z.array(z.string()).readonly(),
-  credentialSchema: z.record(z.unknown()),
-  settingsSchema: z.record(z.unknown()),
+  credentialSchema: z.record(z.string(), z.unknown()),
+  settingsSchema: z.record(z.string(), z.unknown()),
 });
 
 export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;

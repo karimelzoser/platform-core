@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { MessagingService } from './messaging.service.js';
 import { RecoveryLifecycleCommands, recoveryWorkflowId } from '@platform/recovery';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const channelSchema = z.enum(['EMAIL', 'WHATSAPP', 'MESSENGER', 'INSTAGRAM']);
 const policyInputSchema = z.object({
   storeId: uuidSchema,

@@ -24,7 +24,7 @@ import {
 import { z } from 'zod';
 import { MessagingService } from './messaging.service.js';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const timeSchema = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/u);
 
 const audienceInputSchema = z.object({
@@ -55,11 +55,11 @@ const suppressionInputSchema = z.object({
   customerId: uuidSchema,
   channel: campaignChannelSchema,
   reason: z.string().trim().min(1).max(1000),
-  expiresAt: z.string().datetime().optional(),
+  expiresAt: z.iso.datetime().optional(),
 });
 const scheduleInputSchema = z.object({
   campaignId: uuidSchema,
-  scheduledAt: z.string().datetime(),
+  scheduledAt: z.iso.datetime(),
 });
 const campaignOperationSchema = z.object({ campaignId: uuidSchema });
 const approvalRequestSchema = z.object({

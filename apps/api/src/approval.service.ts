@@ -9,8 +9,8 @@ import { ApiDatabaseService } from './api-database.service.js';
 import type { TicketSlaPolicyInput } from './tickets.service.js';
 
 const mergeRequestSchema = z.object({
-  sourceCustomerId: z.string().uuid(),
-  targetCustomerId: z.string().uuid(),
+  sourceCustomerId: z.guid(),
+  targetCustomerId: z.guid(),
   reason: z.string().trim().min(3).max(1_000),
 });
 
@@ -22,11 +22,11 @@ const slaPolicyRequestSchema = z.object({
   resolutionMinutes: z.number().int().min(1).max(43200),
   escalationMinutes: z.number().int().min(1).max(43200).optional(),
 });
-const slaPolicyArchiveRequestSchema = z.object({ slaPolicyId: z.string().uuid() });
+const slaPolicyArchiveRequestSchema = z.object({ slaPolicyId: z.guid() });
 const providerActionRequestSchema = z.object({
-  connectionId: z.string().uuid(),
+  connectionId: z.guid(),
   actionType: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
-  input: z.record(z.unknown()).default({}),
+  input: z.record(z.string(), z.unknown()).default({}),
 });
 
 export type ApprovedProviderAction = z.infer<typeof providerActionRequestSchema>;
