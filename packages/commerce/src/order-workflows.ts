@@ -10,7 +10,7 @@ import { z } from 'zod';
 
 type DatabaseTransaction = Transaction<Record<string, never>>;
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const optionalText = (maximum: number) =>
   z.string().trim().min(1).max(maximum).nullable().optional();
 const orderAddressSchema = z.object({
@@ -34,7 +34,7 @@ export type OrderAddressInput = z.input<typeof orderAddressSchema>;
 const orderModificationPatchSchema = z
   .object({
     customerId: uuidSchema.nullable().optional(),
-    customerEmail: z.string().trim().email().max(320).nullable().optional(),
+    customerEmail: z.string().trim().pipe(z.email().max(320)).nullable().optional(),
     customerPhone: optionalText(64),
     note: z.string().trim().max(10_000).nullable().optional(),
     shippingAddress: orderAddressSchema.optional(),

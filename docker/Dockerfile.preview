@@ -1,8 +1,8 @@
-FROM golang:1.27.2-bookworm AS opa
+FROM golang:1.27.5-bookworm AS opa
 WORKDIR /src/opa
 ADD https://github.com/open-policy-agent/opa/archive/refs/tags/v1.21.1.tar.gz /tmp/opa.tar.gz
 RUN tar -xzf /tmp/opa.tar.gz --strip-components=1 \
-  && go get golang.org/x/net@v0.60.0 \
+  && go get golang.org/x/net@v0.64.0 golang.org/x/crypto@v0.60.0 github.com/klauspost/compress@v1.20.2 go.opentelemetry.io/otel@v1.47.0 go.opentelemetry.io/otel/sdk@v1.47.0 go.opentelemetry.io/otel/trace@v1.47.0 \
   && CGO_ENABLED=0 go build -tags=opa_wasm -trimpath -ldflags="-s -w" -o /opa .
 
 FROM node:24-bookworm-slim AS build
@@ -27,8 +27,14 @@ COPY --from=build /workspace /workspace
 RUN /usr/local/bin/opa check --strict docs/production-reference/authorization.rego \
   && /usr/local/bin/opa eval --fail -d docs/production-reference/authorization.rego \
     'data.platform.authorization.decision.allow == false'
+# The Temporal core-bridge package ships its Rust sdk-core sources and
+# Cargo.lock; the runtime uses the prebuilt native binding only. Removing
+# the unused sources keeps the image scan surface honest (crate CVEs in
+# code that is never compiled or executed here) and shrinks the image.
 RUN rm -rf node_modules apps/*/node_modules packages/*/node_modules tests/node_modules \
   && pnpm install --prod --frozen-lockfile --ignore-scripts \
+  && rm -rf node_modules/.pnpm/@temporalio+core-bridge*/node_modules/@temporalio/core-bridge/sdk-core \
+       node_modules/.pnpm/@temporalio+core-bridge*/node_modules/@temporalio/core-bridge/Cargo.lock \
   && rm -rf /root/.cache/node/corepack /root/.cache/pnpm /root/.local/share/pnpm /root/.pnpm-store \
   && rm -rf /usr/local/lib/node_modules/corepack \
   && rm -f /usr/local/bin/corepack /usr/local/bin/pnpm /usr/local/bin/pnpx

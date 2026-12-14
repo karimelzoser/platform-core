@@ -1,4 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { enumLabel } from '../../i18n/enums';
+import { formatDateTime, type Locale } from '../../i18n/locale';
+import { translate } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import { assignConversation, handoverConversation, updateConversationStatus } from './actions';
 import { MessageComposeForm, type MessageTemplate } from './message-compose-form';
 
@@ -30,54 +35,61 @@ export default async function ConversationPage({
 }: {
   params: Promise<{ conversationId: string }>;
 }) {
+  const { locale, t } = await getTranslations();
   const { conversationId } = await params;
   const [result, assignees, access, templates] = await Promise.all([
-    loadMessages(conversationId),
-    loadAssignees(),
+    loadMessages(locale, conversationId),
+    loadAssignees(locale),
     loadAccess(),
     loadTemplates(),
   ]);
+  // Opening the thread marks it read for the signed-in user, no extra
+  // click. Only when it is actually unread, so refreshes do not write
+  // audit/outbox rows; mark-unread lives on the inbox list for the same
+  // reason (here it would be undone by this very render).
+  if (result.kind === 'success') await markReadIfUnread(conversationId);
   const permissions =
     access.kind === 'success' ? new Set(access.access.permissions) : new Set<string>();
   return (
     <main className="customers-page">
       <a className="back-link" href="/inbox">
-        Back to inbox
+        {t('conversation.back')}
       </a>
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">MESSAGING</p>
-          <h1>Conversation</h1>
-          <p>Tenant-scoped message history.</p>
+          <p className="eyebrow">{t('inbox.eyebrow')}</p>
+          <h1>{t('conversation.title')}</h1>
+          <p>{t('conversation.intro')}</p>
         </div>
       </header>
       {permissions.has('messaging.conversations.handover') ? (
         <form action={handoverConversation} className="customer-form">
           <input type="hidden" name="conversationId" value={conversationId} />
           <label>
-            Conversation mode
+            {t('conversation.mode')}
             <select name="mode" defaultValue="HUMAN">
-              <option>HUMAN</option>
-              <option>COPILOT</option>
-              <option>AI</option>
-              <option>PAUSED</option>
+              {['HUMAN', 'COPILOT', 'AI', 'PAUSED'].map((mode) => (
+                <option key={mode} value={mode}>
+                  {enumLabel(locale, 'mode', mode)}
+                </option>
+              ))}
             </select>
           </label>
           <button className="action" type="submit">
-            Update handover
+            {t('conversation.updateHandover')}
           </button>
         </form>
       ) : (
-        <p className="muted">Handover requires the conversation handover permission.</p>
+        <p className="muted">{t('conversation.handoverPermission')}</p>
       )}
       {permissions.has('messaging.conversations.assign') && assignees.kind === 'success' ? (
         <form action={assignConversation} className="customer-form">
           <input type="hidden" name="conversationId" value={conversationId} />
           <label>
-            Assign to a tenant member
+            {t('conversation.assignToMember')}
             <select name="assigneeId" defaultValue="">
               <option disabled value="">
-                Choose a member
+                {t('conversation.chooseMember')}
               </option>
               {assignees.items.map((assignee) => (
                 <option key={assignee.id} value={assignee.id}>
@@ -87,33 +99,38 @@ export default async function ConversationPage({
             </select>
           </label>
           <button className="action" type="submit" disabled={!assignees.items.length}>
-            Assign conversation
+            {t('conversation.assign')}
           </button>
         </form>
       ) : (
         <p className="muted">
-          Assignment unavailable:{' '}
-          {permissions.has('messaging.conversations.assign') && assignees.kind === 'error'
-            ? assignees.detail
-            : 'requires the conversation assignment permission.'}
+          {t('conversation.assignmentUnavailable', {
+            detail:
+              permissions.has('messaging.conversations.assign') && assignees.kind === 'error'
+                ? assignees.detail
+                : t('conversation.assignmentPermission'),
+          })}
         </p>
       )}
       {permissions.has('messaging.conversations.close') ? (
         <form action={updateConversationStatus} className="customer-form">
           <input type="hidden" name="conversationId" value={conversationId} />
           <label>
-            Conversation status
+            {t('conversation.status')}
             <select name="status" defaultValue="OPEN">
-              <option value="OPEN">OPEN</option>
-              <option value="CLOSED">CLOSED</option>
+              {['OPEN', 'CLOSED'].map((status) => (
+                <option key={status} value={status}>
+                  {enumLabel(locale, 'conversationStatus', status)}
+                </option>
+              ))}
             </select>
           </label>
           <button className="action" type="submit">
-            Update status
+            {t('conversation.updateStatus')}
           </button>
         </form>
       ) : (
-        <p className="muted">Closing or reopening requires the conversation close permission.</p>
+        <p className="muted">{t('conversation.closePermission')}</p>
       )}
       {permissions.has('messaging.conversations.reply') && result.kind === 'success' ? (
         <MessageComposeForm
@@ -121,7 +138,7 @@ export default async function ConversationPage({
           templates={templates.kind === 'success' ? templates.items : []}
         />
       ) : (
-        <p className="muted">Sending requires the conversation reply permission.</p>
+        <p className="muted">{t('conversation.replyPermission')}</p>
       )}
       {result.kind === 'success' ? (
         result.items.length ? (
@@ -130,7 +147,8 @@ export default async function ConversationPage({
               {result.items.map((message) => (
                 <li key={message.id}>
                   <strong>
-                    {message.direction} · {message.senderType}
+                    {enumLabel(locale, 'messageDirection', message.direction)} ·{' '}
+                    {enumLabel(locale, 'senderType', message.senderType)}
                   </strong>
                   <span>{message.body}</span>
                   {message.attachments.length ? (
@@ -139,9 +157,9 @@ export default async function ConversationPage({
                     </span>
                   ) : null}
                   <small>
-                    {new Date(message.sentAt).toLocaleString()}
+                    {formatDateTime(locale, message.sentAt)}
                     {message.direction === 'OUTBOUND' && message.deliveryStatus
-                      ? ` · ${message.deliveryStatus}`
+                      ? ` · ${enumLabel(locale, 'deliveryStatus', message.deliveryStatus)}`
                       : ''}
                   </small>
                 </li>
@@ -149,16 +167,49 @@ export default async function ConversationPage({
             </ul>
           </section>
         ) : (
-          <p className="muted">No messages recorded.</p>
+          <p className="muted">{t('conversation.noMessages')}</p>
         )
       ) : (
         <section className="state-panel customer-state">
-          <h2>Conversation unavailable</h2>
+          <h2>{t('conversation.unavailable')}</h2>
           <p>{result.detail}</p>
         </section>
       )}
     </main>
   );
+}
+
+async function markReadIfUnread(conversationId: string): Promise<void> {
+  const store = await cookies();
+  const token = store.get('platform_access_token')?.value;
+  const tenantId = store.get('platform_tenant_id')?.value;
+  const baseUrl = process.env.API_INTERNAL_URL;
+  if (!token || !tenantId || !baseUrl) return;
+  try {
+    const headers = { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId };
+    const stateResponse = await fetch(
+      new URL(`/v1/conversations/${encodeURIComponent(conversationId)}/read-state`, baseUrl),
+      { headers },
+    );
+    if (!stateResponse.ok) return;
+    const state = (await stateResponse.json()) as { isUnread?: boolean };
+    if (!state.isUnread) return;
+    await fetch(
+      new URL(`/v1/conversations/${encodeURIComponent(conversationId)}/read-state`, baseUrl),
+      {
+        method: 'POST',
+        headers: {
+          ...headers,
+          'content-type': 'application/json',
+          'idempotency-key': randomUUID(),
+        },
+        body: JSON.stringify({ state: 'READ' }),
+      },
+    );
+  } catch {
+    // Read state is best-effort on open; the thread itself already loaded
+    // and the next open retries.
+  }
 }
 
 function assigneeName(assignee: Assignee): string {
@@ -167,6 +218,7 @@ function assigneeName(assignee: Assignee): string {
 }
 
 async function loadMessages(
+  locale: Locale,
   conversationId: string,
 ): Promise<{ kind: 'success'; items: Message[] } | { kind: 'error'; detail: string }> {
   const store = await cookies();
@@ -174,7 +226,7 @@ async function loadMessages(
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { kind: 'error', detail: 'Sign in and select an organization.' };
+    return { kind: 'error', detail: translate(locale, 'conversation.error.signIn') };
   try {
     const response = await fetch(
       new URL(`/v1/conversations/${encodeURIComponent(conversationId)}/messages`, baseUrl),
@@ -182,30 +234,30 @@ async function loadMessages(
     );
     return response.ok
       ? { kind: 'success', items: (await response.json()) as Message[] }
-      : { kind: 'error', detail: 'Message API request failed.' };
+      : { kind: 'error', detail: translate(locale, 'conversation.error.loadFailed') };
   } catch {
-    return { kind: 'error', detail: 'Message API is unavailable.' };
+    return { kind: 'error', detail: translate(locale, 'conversation.error.unavailable') };
   }
 }
 
-async function loadAssignees(): Promise<
-  { kind: 'success'; items: Assignee[] } | { kind: 'error'; detail: string }
-> {
+async function loadAssignees(
+  locale: Locale,
+): Promise<{ kind: 'success'; items: Assignee[] } | { kind: 'error'; detail: string }> {
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { kind: 'error', detail: 'Sign in and select an organization.' };
+    return { kind: 'error', detail: translate(locale, 'conversation.error.signIn') };
   try {
     const response = await fetch(new URL('/v1/conversations/assignees', baseUrl), {
       headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
     });
     return response.ok
       ? { kind: 'success', items: (await response.json()) as Assignee[] }
-      : { kind: 'error', detail: 'You may not assign conversations in this organization.' };
+      : { kind: 'error', detail: translate(locale, 'conversation.error.assignNotAllowed') };
   } catch {
-    return { kind: 'error', detail: 'The assignment API is unavailable.' };
+    return { kind: 'error', detail: translate(locale, 'conversation.error.assignUnavailable') };
   }
 }
 

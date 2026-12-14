@@ -1,26 +1,26 @@
+import { getTranslations } from '../i18n/server';
+
 interface PreviewLoginPageProps {
   searchParams: Promise<{ error?: string }>;
 }
 
 export default async function PreviewLoginPage({ searchParams }: PreviewLoginPageProps) {
   const { error } = await searchParams;
-  const errorMessage = displayError(error);
+  const { t } = await getTranslations();
+  const errorMessage = displayError(error, t);
   return (
     <main className="workspace">
       <section className="state-panel">
-        <p className="eyebrow">DEVELOPMENT PREVIEW</p>
-        <h1>Sign in</h1>
-        <p>
-          This uses the preview Keycloak realm and a real tenant membership. It is unavailable
-          outside development.
-        </p>
+        <p className="eyebrow">{t('previewLogin.eyebrow')}</p>
+        <h1>{t('common.signIn')}</h1>
+        <p>{t('previewLogin.description')}</p>
         <form action="/preview-login/session" className="customer-form" method="post">
           <label>
-            Username
+            {t('previewLogin.username')}
             <input name="username" autoComplete="username" required />
           </label>
           <label>
-            Password
+            {t('previewLogin.password')}
             <input name="password" type="password" autoComplete="current-password" required />
           </label>
           {errorMessage ? (
@@ -29,7 +29,7 @@ export default async function PreviewLoginPage({ searchParams }: PreviewLoginPag
             </p>
           ) : null}
           <button className="action" type="submit">
-            Sign in
+            {t('common.signIn')}
           </button>
         </form>
       </section>
@@ -37,9 +37,12 @@ export default async function PreviewLoginPage({ searchParams }: PreviewLoginPag
   );
 }
 
-function displayError(error: string | undefined): string | undefined {
-  if (error === 'invalid_credentials') return 'Invalid development credentials.';
-  if (error === 'keycloak_unavailable') return 'Development Keycloak is unavailable.';
-  if (error === 'misconfigured') return 'Preview authentication is not configured.';
+function displayError(
+  error: string | undefined,
+  t: Awaited<ReturnType<typeof getTranslations>>['t'],
+): string | undefined {
+  if (error === 'invalid_credentials') return t('previewLogin.error.invalidCredentials');
+  if (error === 'keycloak_unavailable') return t('previewLogin.error.unavailable');
+  if (error === 'misconfigured') return t('previewLogin.error.notConfigured');
   return undefined;
 }

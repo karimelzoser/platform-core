@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test:integration": "tsx integration/messaging-lifecycle.ts && tsx integration/ticket-lifecycle.ts && tsx integration/crm-lifecycle.ts && tsx integration/commerce-lifecycle.ts && tsx integration/order-workflow-lifecycle.ts && tsx integration/shipping-lifecycle.ts && tsx integration/shipping-routing-lifecycle.ts && tsx integration/onboarding-lifecycle.ts && tsx integration/returns-lifecycle.ts && tsx integration/recovery-lifecycle.ts && tsx integration/sales-lifecycle.ts"
+    "test:integration": "export APP_ENV=test; tsx integration/messaging-lifecycle.ts && tsx integration/ticket-lifecycle.ts && tsx integration/crm-lifecycle.ts && tsx integration/commerce-lifecycle.ts && tsx integration/order-workflow-lifecycle.ts && tsx integration/shipping-lifecycle.ts && tsx integration/shipping-routing-lifecycle.ts && tsx integration/onboarding-lifecycle.ts && tsx integration/returns-lifecycle.ts && tsx integration/recovery-lifecycle.ts && tsx integration/sales-lifecycle.ts && tsx integration/campaigns-lifecycle.ts"
   },
   "dependencies": {
     "@platform/authorization": "workspace:*",
@@ -17,8 +17,8 @@
     "@platform/database": "workspace:*",
     "@platform/media": "workspace:*",
     "@platform/recovery": "workspace:*",
-    "@temporalio/worker": "1.24.0",
-    "@temporalio/client": "1.24.0"
+    "@temporalio/worker": "1.28.0",
+    "@temporalio/client": "1.28.0"
   },
   "devDependencies": {
     "@types/node": "22.10.2",

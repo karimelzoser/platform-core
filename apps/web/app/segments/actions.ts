@@ -3,6 +3,13 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import { translate, type MessageKey } from '../i18n/messages';
+import { getLocale } from '../i18n/server';
+
+// User-visible errors follow the request locale.
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 const refreshPath = revalidatePath as (path: string) => void;
 
@@ -22,14 +29,13 @@ export async function createStaticSegment(
 ): Promise<CreateSegmentState> {
   const name = text(formData.get('name'));
   const description = text(formData.get('description'));
-  if (!name) return { error: 'A segment name is required.' };
+  if (!name) return { error: await tr('segments.error.nameRequired') };
 
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before creating a segment.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('segments.error.signInCreate') };
   try {
     const response = await fetch(new URL('/v1/customers/segments', baseUrl), {
       method: 'POST',
@@ -41,10 +47,10 @@ export async function createStaticSegment(
       },
       body: JSON.stringify({ name, ...(description ? { description } : {}) }),
     });
-    if (!response.ok) return { error: 'The static segment could not be created.' };
+    if (!response.ok) return { error: await tr('segments.error.staticFailed') };
     return { created: true };
   } catch {
-    return { error: 'The segment API is currently unavailable.' };
+    return { error: await tr('segments.error.unavailable') };
   }
 }
 
@@ -58,13 +64,12 @@ export async function createDynamicSegment(
     ?.split(',')
     .map((id) => id.trim())
     .filter(Boolean);
-  if (!name || !allTagIds?.length) return { error: 'A name and at least one tag ID are required.' };
+  if (!name || !allTagIds?.length) return { error: await tr('segments.error.nameTagRequired') };
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before creating a segment.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('segments.error.signInCreate') };
   try {
     const response = await fetch(new URL('/v1/customers/segments/dynamic', baseUrl), {
       method: 'POST',
@@ -76,9 +81,9 @@ export async function createDynamicSegment(
       },
       body: JSON.stringify({ name, ...(description ? { description } : {}), allTagIds }),
     });
-    return response.ok ? { created: true } : { error: 'The dynamic segment could not be created.' };
+    return response.ok ? { created: true } : { error: await tr('segments.error.dynamicFailed') };
   } catch {
-    return { error: 'The segment API is currently unavailable.' };
+    return { error: await tr('segments.error.unavailable') };
   }
 }
 
@@ -87,14 +92,13 @@ export async function evaluateDynamicSegment(
   formData: FormData,
 ): Promise<EvaluateSegmentState> {
   const segmentId = text(formData.get('segmentId'));
-  if (!segmentId) return { error: 'The dynamic segment could not be identified.' };
+  if (!segmentId) return { error: await tr('segments.error.notIdentified') };
 
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before evaluating a segment.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('segments.error.signInEvaluate') };
 
   try {
     const response = await fetch(
@@ -109,15 +113,15 @@ export async function evaluateDynamicSegment(
       },
     );
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session no longer has permission to evaluate this segment.' };
-    if (!response.ok) return { error: 'The dynamic segment could not be evaluated.' };
+      return { error: await tr('segments.error.noPermission') };
+    if (!response.ok) return { error: await tr('segments.error.evaluateFailed') };
     const payload: unknown = await response.json();
     const memberCount = memberCountFrom(payload);
-    if (memberCount === undefined) return { error: 'The segment API returned an invalid result.' };
+    if (memberCount === undefined) return { error: await tr('segments.error.invalidResult') };
     refreshPath('/segments');
     return { memberCount };
   } catch {
-    return { error: 'The segment API is currently unavailable.' };
+    return { error: await tr('segments.error.unavailable') };
   }
 }
 

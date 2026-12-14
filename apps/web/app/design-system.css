@@ -4,7 +4,9 @@
   --ds-surface-subtle: #f0f2f5;
   --ds-text: #16181d;
   --ds-text-muted: #5d6470;
-  --ds-border: #d9dde5;
+  --ds-border: #c9d0da;
+  --ds-border-strong: #7c8794;
+  --ds-steel-tint: #e9edf1;
   --ds-focus: #2457d6;
   --ds-positive: #17653a;
   --ds-positive-bg: #e9f7ef;
@@ -177,7 +179,13 @@
 }
 
 .ds-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ds-space-2);
   min-block-size: 2.75rem;
+  text-decoration: none;
+  text-align: center;
   border: 1px solid transparent;
   border-radius: var(--ds-radius-sm);
   padding-inline: 1rem;
@@ -191,20 +199,20 @@
   color: var(--ds-surface);
 }
 .ds-button--secondary {
-  background: var(--ds-surface);
+  background: var(--ds-steel-tint);
   color: var(--ds-text);
-  border-color: var(--ds-border);
+  border-color: var(--ds-border-strong);
 }
 .ds-button--danger {
   background: var(--ds-danger);
   color: #fff;
 }
 .ds-button:disabled {
-  opacity: 0.5;
+  opacity: 0.65;
   cursor: not-allowed;
 }
 .ds-button:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--ds-focus) 45%, transparent);
+  outline: 3px solid var(--ds-focus);
   outline-offset: 2px;
 }
 
@@ -260,4 +268,36 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+[dir='rtl'] .ds-eyebrow {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* Usage vs included quota bar (billing). Fill is ink/steel, never white;
+   overage and blocked states use the warning/danger tokens. */
+.ds-quota-bar {
+  block-size: 0.625rem;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: 999px;
+  background: var(--ds-steel-tint);
+  overflow: hidden;
+}
+.ds-quota-bar__fill {
+  block-size: 100%;
+  background: var(--ds-text);
+  border-radius: inherit;
+}
+.ds-quota-bar[data-state='overage'] .ds-quota-bar__fill {
+  background: var(--ds-warning);
+}
+.ds-quota-bar[data-state='blocked'] .ds-quota-bar__fill {
+  background: var(--ds-danger);
+}
+
+/* Arabic headings: no negative tracking (breaks letter joining). */
+[dir='rtl'] .ds-title {
+  letter-spacing: 0;
+  line-height: 1.25;
 }

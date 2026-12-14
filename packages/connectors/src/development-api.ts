@@ -21,13 +21,13 @@ const shippingActionTypes = [
   'shipping.shipment.update_delivery_address',
 ] as const;
 const shippingActionInputSchema = z.object({
-  canonicalShipmentId: z.string().uuid(),
-  canonicalOrderId: z.string().uuid(),
-  fulfillmentId: z.string().uuid(),
+  canonicalShipmentId: z.guid(),
+  canonicalOrderId: z.guid(),
+  fulfillmentId: z.guid(),
   trackingNumber: z.string().nullable(),
   reason: z.string().trim().min(1).max(4_000).optional(),
-  scheduledAt: z.string().datetime().optional(),
-  destination: z.record(z.unknown()).optional(),
+  scheduledAt: z.iso.datetime().optional(),
+  destination: z.record(z.string(), z.unknown()).optional(),
 });
 
 function signature(rawBody: Uint8Array): string {
@@ -151,6 +151,7 @@ export const developmentApiConnector: MessagingConnector = {
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     });
   },
   registerWebhook(input) {

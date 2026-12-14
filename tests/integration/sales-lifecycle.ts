@@ -87,16 +87,21 @@ async function main(): Promise<void> {
     assert.equal(pipelineReplay.replayed, true);
     assert.equal(pipelineReplay.result.pipelineId, pipeline.result.pipelineId);
 
-    const lead = await sales.createLead(contextA, 'sales-lead-a', {
+    const lead = await sales.createLead(contextA, 'sales-lead-create-a', {
       customerId: customerA,
       source: 'integration-test',
     });
-    const qualified = await sales.qualifyLead(contextA, 'sales-qualify-a', lead.result.leadId, {
-      score: 88,
-      grade: 'HOT',
-      status: 'QUALIFIED',
-      notes: 'Budget, authority and timing confirmed',
-    });
+    const qualified = await sales.qualifyLead(
+      contextA,
+      'sales-qualify-lead-a',
+      lead.result.leadId,
+      {
+        score: 88,
+        grade: 'HOT',
+        status: 'QUALIFIED',
+        notes: 'Budget, authority and timing confirmed',
+      },
+    );
     assert.equal(qualified.result.status, 'QUALIFIED');
     assert.equal(qualified.result.score, 88);
 
@@ -150,7 +155,7 @@ async function main(): Promise<void> {
 
     const moved = await sales.moveOpportunity(
       contextA,
-      'sales-move-a',
+      'sales-move-opportunity-a',
       opportunity.result.opportunityId,
       {
         stageId: pipeline.result.stageIds[1] ?? '',
@@ -175,7 +180,7 @@ async function main(): Promise<void> {
 
     const closed = await sales.closeOpportunity(
       contextA,
-      'sales-close-a',
+      'sales-close-opportunity-a',
       opportunity.result.opportunityId,
       {
         status: 'LOST',

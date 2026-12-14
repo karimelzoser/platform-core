@@ -18,11 +18,11 @@ const inboundEmailSchema = z.object({
   event: z.literal('email.received'),
   message: z.object({
     id: z.string().min(1).max(500),
-    from: z.string().email().max(500),
-    to: z.string().email().max(500),
+    from: z.email().max(500),
+    to: z.email().max(500),
     subject: z.string().max(998).default(''),
     text: z.string().min(1).max(20_000),
-    occurredAt: z.string().datetime().optional(),
+    occurredAt: z.iso.datetime().optional(),
   }),
 });
 
@@ -30,8 +30,8 @@ const emailReceiptSchema = z.object({
   deliveryId: z.string().min(1).max(500),
   event: z.enum(['email.sent', 'email.delivered', 'email.read', 'email.failed']),
   messageId: z.string().min(1).max(500),
-  mailbox: z.string().email().max(500),
-  occurredAt: z.string().datetime().optional(),
+  mailbox: z.email().max(500),
+  occurredAt: z.iso.datetime().optional(),
   error: z.string().min(1).max(2_000).optional(),
 });
 
@@ -151,6 +151,7 @@ export const developmentEmailConnector: MessagingConnector = {
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     });
   },
   registerWebhook(input) {
@@ -167,7 +168,7 @@ export const developmentEmailConnector: MessagingConnector = {
   sendMessage(input: OutboundMessageRequest) {
     if (input.attachments.length > 0)
       return Promise.reject(new ConnectorError('UNSUPPORTED_OPERATION', false));
-    const recipient = z.string().email().safeParse(input.providerConversationId);
+    const recipient = z.email().safeParse(input.providerConversationId);
     if (!recipient.success) return Promise.reject(new ConnectorError('INVALID_REQUEST', false));
     return Promise.resolve({
       providerMessageId: `development-email-${messageIdentity(

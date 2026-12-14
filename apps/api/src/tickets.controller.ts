@@ -11,9 +11,16 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UnauthorizedException,
 } from '@nestjs/common';
 import { AuthenticatedContextService } from './authenticated-context.service.js';
+import {
+  parseAssigneeFilter,
+  parseEnumFilter,
+  parsePagination,
+  parseSearch,
+} from './list-query.js';
 import {
   TicketsService,
   type CreateTicketInput,
@@ -36,10 +43,22 @@ export class TicketsController {
     @Headers('authorization') authorization: string | undefined,
     @Headers('x-tenant-id') tenantId: string | undefined,
     @Headers('x-correlation-id') correlationId: string | undefined,
+    @Query('search') search: string | undefined,
+    @Query('status') status: string | undefined,
+    @Query('priority') priority: string | undefined,
+    @Query('assigneeId') assigneeId: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Query('offset') offset: string | undefined,
   ) {
     const context = await this.context(authorization, tenantId, correlationId);
     this.assertPermission(context.permissions, 'tickets.read');
-    return this.tickets.list(context);
+    return this.tickets.list(context, {
+      search: parseSearch(search),
+      status: parseEnumFilter(status, ['OPEN', 'PENDING', 'RESOLVED', 'CLOSED'], 'status'),
+      priority: parseEnumFilter(priority, ['LOW', 'NORMAL', 'HIGH', 'URGENT'], 'priority'),
+      assigneeId: parseAssigneeFilter(assigneeId),
+      ...parsePagination(limit, offset, 50),
+    });
   }
 
   @Post()

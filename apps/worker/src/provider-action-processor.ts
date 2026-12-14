@@ -10,6 +10,8 @@ import {
   type PlatformDatabase,
   type PlatformTransaction,
 } from '@platform/database';
+import { deriveTraceId, runWithTraceContext, withSpan } from '@platform/observability';
+import { workerLogger, workerMetrics, workerSpanExporter } from './observability.js';
 
 const maximumProviderActionAttempts = 8;
 
@@ -77,16 +79,14 @@ export class ProviderActionProcessor {
         await this.process(action);
       } catch (error) {
         const failure = toConnectorError(error);
-        process.stderr.write(
-          `${JSON.stringify({
-            level: 'error',
-            event: 'provider_action.processing_failed',
-            providerActionId: action.id,
-            actionType: action.action_type,
-            errorCode: failure.code,
-            retryable: failure.retryable,
-          })}\n`,
-        );
+        workerLogger.error('provider_action_processing_failed', {
+          providerActionId: action.id,
+          actionType: action.action_type,
+          tenantId: action.tenant_id,
+          traceId: deriveTraceId(action.id),
+          errorCode: failure.code,
+          retryable: failure.retryable,
+        });
         await this.recordFailure(action, error);
       }
     }
@@ -101,15 +101,39 @@ export class ProviderActionProcessor {
       throw new Error(`Connector ${route.connectorKey} cannot execute this provider action`);
     }
 
+    // Provider-call span: timing + outcome only, never the payload or
+    // the secret reference. Trace id derives from the action id (the
+    // committed intent), matching the failure log above.
     const result = providerActionResultSchema.parse(
-      await connector.executeAction({
-        connectionId: action.connection_id,
-        actionType: action.action_type,
-        input: action.input,
-        idempotencyKey: action.id,
-        settings: route.settings,
-        secretReference: route.secretReference,
-      }),
+      await runWithTraceContext(
+        {
+          traceId: deriveTraceId(action.id),
+          spanId: deriveTraceId(action.id).slice(0, 16),
+          requestId: action.id,
+          correlationId: action.id,
+          tenantId: action.tenant_id,
+        },
+        () =>
+          withSpan(
+            'provider.call',
+            {
+              logger: workerLogger,
+              metrics: workerMetrics,
+              metricName: 'platform_provider_call_duration_seconds',
+              fields: { connector: route.connectorKey, actionType: action.action_type },
+              ...(workerSpanExporter ? { exporter: workerSpanExporter } : {}),
+            },
+            () =>
+              connector.executeAction({
+                connectionId: action.connection_id,
+                actionType: action.action_type,
+                input: action.input,
+                idempotencyKey: action.id,
+                settings: route.settings,
+                secretReference: route.secretReference,
+              }),
+          ),
+      ),
     );
     await this.recordSuccess(action, result.providerActionId, result.result, result.completedAt);
   }

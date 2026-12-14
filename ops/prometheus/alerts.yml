@@ -1,0 +1,195 @@
+# Prometheus alert rules for the platform (queue item 20).
+# Rules as code only: nothing here is deployed by this repo yet. The
+# deployment slice wires a Prometheus (or compatible) scraper + alert
+# delivery; thresholds below are starting points to tune on real load.
+# Every alert links to docs/OBSERVABILITY.md for plain-word first checks.
+# No rule uses tenant-identifying labels: none exist in the exposition.
+
+groups:
+  - name: platform-api
+    rules:
+      - alert: PlatformApiHighErrorRate
+        expr: |
+          sum(rate(platform_http_requests_total{service="api",status="5xx"}[5m]))
+            / clamp_min(sum(rate(platform_http_requests_total{service="api"}[5m])), 0.001)
+            > 0.05
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: API 5xx error rate above 5% for 5 minutes
+          runbook: docs/OBSERVABILITY.md#platformapihigherrorrate
+
+      - alert: PlatformApiP95LatencyHigh
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, route) (rate(platform_http_request_duration_seconds_bucket{service="api"}[5m])))
+            > 1
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: API p95 latency above 1s on a route group for 10 minutes
+          runbook: docs/OBSERVABILITY.md#platformapip95latencyhigh
+
+      - alert: PlatformApiDown
+        expr: up{job="platform-api"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: API metrics scrape failing (process down or unreachable)
+          runbook: docs/OBSERVABILITY.md#platformapidown
+
+  - name: platform-queues
+    rules:
+      - alert: PlatformOutboxLag
+        expr: max(platform_outbox_oldest_unpublished_age_seconds) > 300
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: Oldest unpublished outbox event is over 5 minutes old
+          runbook: docs/OBSERVABILITY.md#platformoutboxlag
+
+      - alert: PlatformOutboxFailed
+        expr: max(platform_outbox_failed) > 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Outbox events exhausted publish attempts
+          runbook: docs/OBSERVABILITY.md#platformoutboxfailed
+
+      - alert: PlatformWebhookDeadDeliveries
+        expr: |
+          max(platform_webhook_deliveries_dead) > 0
+          or max(platform_developer_webhook_deliveries_dead) > 0
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Webhook deliveries in dead letter
+          runbook: docs/OBSERVABILITY.md#platformwebhookdeaddeliveries
+
+      - alert: PlatformStuckItemsOld
+        expr: max(platform_stuck_oldest_dead_letter_age_seconds) > 3600
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Oldest open dead letter is over 1 hour old
+          runbook: docs/OBSERVABILITY.md#platformstuckitemsold
+
+      - alert: PlatformAutomationDueBacklog
+        expr: max(platform_automation_runs_due) > 100
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: More than 100 automation runs due and not advancing
+          runbook: docs/OBSERVABILITY.md#platformautomationduebacklog
+
+      - alert: PlatformQueueSnapshotFailing
+        expr: max(platform_queue_snapshot_ok) == 0
+        for: 5m
+        labels:
+          severity: ticket
+        annotations:
+          summary: Queue-depth snapshot query failing at scrape time
+          runbook: docs/OBSERVABILITY.md#platformqueuesnapshotfailing
+
+  - name: platform-worker
+    rules:
+      - alert: PlatformWorkerDown
+        expr: up{job="platform-worker"} == 0
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: Worker metrics scrape failing (process down or unreachable)
+          runbook: docs/OBSERVABILITY.md#platformworkerdown
+
+      - alert: PlatformWorkerProcessorDegraded
+        expr: max by (processor) (platform_worker_processor_degraded) == 1
+        for: 10m
+        labels:
+          severity: ticket
+        annotations:
+          summary: A worker processor has been failing/backing off for 10 minutes
+          runbook: docs/OBSERVABILITY.md#platformworkerprocessordegraded
+
+  - name: platform-host-dr
+    rules:
+      # Hooks for the DR slice (queue item 22): the backup job touches
+      # BACKUP_MARKER_FILE on success; node_exporter (or equivalent)
+      # provides disk series. Absent series = not wired yet, by design
+      # these two rules stay silent until the DR slice lands.
+      - alert: PlatformBackupStale
+        expr: |
+          max(platform_backup_marker_present) == 0
+          or max(platform_backup_age_seconds) > 90000
+        for: 30m
+        labels:
+          severity: page
+        annotations:
+          summary: No successful backup marker in over 25 hours
+          runbook: docs/OBSERVABILITY.md#platformbackupstale
+
+      - alert: PlatformDiskAlmostFull
+        expr: |
+          node_filesystem_avail_bytes{mountpoint="/"}
+            / node_filesystem_size_bytes{mountpoint="/"} < 0.15
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: Root filesystem under 15% free
+          runbook: docs/OBSERVABILITY.md#platformdiskalmostfull
+
+  # SLO error-budget burn (queue item 21). Thresholds are derived from
+  # packages/observability/src/slo.ts (api-reads: 99.9% over 30 days, so
+  # the error budget is 0.001): fast burn 14.4x budget = 0.0144 error
+  # fraction, slow burn 6x budget = 0.0060. A unit test in
+  # @platform/observability fails if these numbers drift from slo.ts.
+  # Multi-window: the short window confirms the burn is still happening.
+  - name: platform-slo-burn
+    rules:
+      - alert: PlatformApiErrorBudgetFastBurn
+        expr: |
+          (
+            sum(rate(platform_http_requests_total{service="api",status="5xx"}[1h]))
+              / clamp_min(sum(rate(platform_http_requests_total{service="api"}[1h])), 0.001)
+            > 0.0144
+          )
+          and
+          (
+            sum(rate(platform_http_requests_total{service="api",status="5xx"}[5m]))
+              / clamp_min(sum(rate(platform_http_requests_total{service="api"}[5m])), 0.001)
+            > 0.0144
+          )
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: API error budget burning fast (14.4x) - 30-day budget gone in ~2 days at this rate
+          runbook: docs/SLO.md#error-budget-burn-alerts
+      - alert: PlatformApiErrorBudgetSlowBurn
+        expr: |
+          (
+            sum(rate(platform_http_requests_total{service="api",status="5xx"}[6h]))
+              / clamp_min(sum(rate(platform_http_requests_total{service="api"}[6h])), 0.001)
+            > 0.0060
+          )
+          and
+          (
+            sum(rate(platform_http_requests_total{service="api",status="5xx"}[30m]))
+              / clamp_min(sum(rate(platform_http_requests_total{service="api"}[30m])), 0.001)
+            > 0.0060
+          )
+        for: 15m
+        labels:
+          severity: ticket
+        annotations:
+          summary: API error budget burning slowly (6x) - investigate today before it pages
+          runbook: docs/SLO.md#error-budget-burn-alerts

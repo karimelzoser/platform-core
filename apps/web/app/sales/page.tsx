@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { enumLabel } from '../i18n/enums';
+import { formatDateTime, formatMoneyMinor, formatNumber, type Locale } from '../i18n/locale';
+import type { MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import {
   EmptyState,
   MetricCard,
@@ -20,7 +24,30 @@ import {
 import { PipelineBuilder } from './pipeline-builder';
 import { platformRequest } from './platform-api';
 
-export const metadata: Metadata = { title: 'Sales | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('sales.title')} | ${t('shell.brand')}` };
+}
+
+/** Redirect notice codes from actions.ts -> catalog keys (never raw text). */
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  pipeline_created: 'sales.done.pipelineCreated',
+  lead_created: 'sales.done.leadCreated',
+  qualification_updated: 'sales.done.qualificationUpdated',
+  opportunity_created: 'sales.done.opportunityCreated',
+  stage_updated: 'sales.done.stageUpdated',
+  marked_won: 'sales.done.markedWon',
+  marked_lost: 'sales.done.markedLost',
+  activity_created: 'sales.done.activityCreated',
+  activity_completed: 'sales.done.activityCompleted',
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  failed: 'common.message.failed',
+  waiting_approval: 'common.message.waitingApproval',
+};
+
+type Translator = (key: MessageKey, params?: Record<string, string | number>) => string;
 export const dynamic = 'force-dynamic';
 
 interface SalesDashboard {
@@ -84,12 +111,14 @@ interface PageProps {
 }
 
 export default async function SalesPage({ searchParams }: PageProps) {
+  const { locale, t } = await getTranslations();
   const { message } = await searchParams;
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const result = await platformRequest<SalesDashboard>('/v1/sales');
   if (result.kind !== 'success') {
     return (
       <PageShell>
-        <EmptyState title="Sales workspace is unavailable" description={failureMessage(result)} />
+        <EmptyState title={t('sales.unavailableTitle')} description={failureMessage(result, t)} />
       </PageShell>
     );
   }
@@ -114,29 +143,32 @@ export default async function SalesPage({ searchParams }: PageProps) {
     <PageShell aria-labelledby="sales-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="REVENUE OPERATIONS"
-          title={<span id="sales-title">Sales pipeline</span>}
-          description="Qualify canonical CRM customers, manage opportunities and activities, and link won revenue back to Commerce without duplicating customer identity."
+          eyebrow={t('sales.eyebrow')}
+          title={<span id="sales-title">{t('sales.heading')}</span>}
+          description={t('sales.intro')}
           actions={
             <a className="ds-button ds-button--secondary" href="/customers">
-              Customer 360
+              {t('common.customer360')}
             </a>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
         <div className="ds-metric-grid">
-          <MetricCard label="Active pipelines" value={dashboard.pipelines.length} />
-          <MetricCard label="Qualified leads" value={qualifiedLeads.length} />
-          <MetricCard label="Open pipeline" value={formatMoney(openValueMinor)} />
+          <MetricCard label={t('sales.metric.pipelines')} value={dashboard.pipelines.length} />
+          <MetricCard label={t('sales.metric.qualifiedLeads')} value={qualifiedLeads.length} />
           <MetricCard
-            label="Weighted pipeline"
-            value={formatMoney(weightedValueMinor)}
-            detail={`${String(dueActivities.length)} planned activities`}
+            label={t('sales.metric.openPipeline')}
+            value={formatNumber(locale, openValueMinor / 100)}
+          />
+          <MetricCard
+            label={t('sales.metric.weighted')}
+            value={formatNumber(locale, weightedValueMinor / 100)}
+            detail={t('sales.metric.plannedActivities', { count: dueActivities.length })}
           />
         </div>
 
@@ -144,16 +176,12 @@ export default async function SalesPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">PIPELINE MODEL</p>
-                <h2>Create a configurable pipeline</h2>
+                <p className="ds-eyebrow">{t('sales.pipelineEyebrow')}</p>
+                <h2>{t('sales.createPipelineHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Tenant-scoped</StatusBadge>
+              <StatusBadge tone="info">{t('sales.tenantScoped')}</StatusBadge>
             </div>
-            <p className="identity-muted">
-              Stages carry default probability and explicit open / won / lost semantics. Terminal
-              stages are enforced by the database so API, automation and future AI tools cannot
-              invent inconsistent opportunity states.
-            </p>
+            <p className="identity-muted">{t('sales.pipelineNote')}</p>
             <PipelineBuilder />
           </Stack>
         </SurfaceCard>
@@ -162,14 +190,14 @@ export default async function SalesPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">LEADS</p>
-                <h2>Qualify CRM customers</h2>
+                <p className="ds-eyebrow">{t('sales.leadsEyebrow')}</p>
+                <h2>{t('sales.qualifyHeading')}</h2>
               </div>
-              <StatusBadge tone="success">CRM-linked</StatusBadge>
+              <StatusBadge tone="success">{t('sales.crmLinked')}</StatusBadge>
             </div>
             <form action={createSalesLead} className="identity-form identity-form--inline">
               <div className="identity-field">
-                <label htmlFor="sales-lead-customer">CRM customer ID</label>
+                <label htmlFor="sales-lead-customer">{t('sales.customerId')}</label>
                 <input
                   id="sales-lead-customer"
                   name="customerId"
@@ -178,31 +206,36 @@ export default async function SalesPage({ searchParams }: PageProps) {
                 />
               </div>
               <div className="identity-field">
-                <label htmlFor="sales-lead-source">Lead source</label>
+                <label htmlFor="sales-lead-source">{t('sales.leadSource')}</label>
                 <input id="sales-lead-source" name="source" required defaultValue="manual" />
               </div>
               <button className="ds-button ds-button--primary" type="submit">
-                Create lead
+                {t('sales.createLead')}
               </button>
             </form>
-            <p className="identity-muted">
-              Create or resolve the customer in Customer 360 first. Sales stores only the
-              tenant-safe customer reference and commercial lifecycle state.
-            </p>
+            <p className="identity-muted">{t('sales.leadNote')}</p>
             {dashboard.leads.length ? (
               <div className="identity-member-grid">
                 {dashboard.leads.map((lead) => (
                   <article className="identity-member-card" key={lead.id}>
                     <div className="identity-card-heading">
                       <div>
-                        <h3>{lead.customerName ?? lead.customerId}</h3>
-                        <p className="identity-muted">{lead.source}</p>
+                        <h3>{lead.customerName ?? <bdi>{lead.customerId}</bdi>}</h3>
+                        <p className="identity-muted">
+                          <bdi>{lead.source}</bdi>
+                        </p>
                       </div>
-                      <StatusBadge tone={leadTone(lead.status)}>{lead.status}</StatusBadge>
+                      <StatusBadge tone={leadTone(lead.status)}>
+                        {enumLabel(locale, 'leadStatus', lead.status)}
+                      </StatusBadge>
                     </div>
                     <div className="identity-role-list">
-                      <StatusBadge tone="neutral">Score {lead.score}</StatusBadge>
-                      <StatusBadge tone="info">{lead.qualificationGrade}</StatusBadge>
+                      <StatusBadge tone="neutral">
+                        {t('sales.scoreBadge', { score: lead.score })}
+                      </StatusBadge>
+                      <StatusBadge tone="info">
+                        {enumLabel(locale, 'grade', lead.qualificationGrade)}
+                      </StatusBadge>
                     </div>
                     {lead.status !== 'CONVERTED' ? (
                       <form
@@ -212,7 +245,9 @@ export default async function SalesPage({ searchParams }: PageProps) {
                         <input type="hidden" name="leadId" value={lead.id} />
                         <div className="identity-form-grid">
                           <div className="identity-field">
-                            <label htmlFor={`sales-lead-score-${lead.id}`}>Score</label>
+                            <label htmlFor={`sales-lead-score-${lead.id}`}>
+                              {t('sales.score')}
+                            </label>
                             <input
                               id={`sales-lead-score-${lead.id}`}
                               name="score"
@@ -224,55 +259,69 @@ export default async function SalesPage({ searchParams }: PageProps) {
                             />
                           </div>
                           <div className="identity-field">
-                            <label htmlFor={`sales-lead-grade-${lead.id}`}>Grade</label>
+                            <label htmlFor={`sales-lead-grade-${lead.id}`}>
+                              {t('sales.grade')}
+                            </label>
                             <select
                               id={`sales-lead-grade-${lead.id}`}
                               name="grade"
                               defaultValue={lead.qualificationGrade}
                             >
-                              <option value="UNKNOWN">Unknown</option>
-                              <option value="COLD">Cold</option>
-                              <option value="WARM">Warm</option>
-                              <option value="HOT">Hot</option>
+                              <option value="UNKNOWN">
+                                {enumLabel(locale, 'grade', 'UNKNOWN')}
+                              </option>
+                              <option value="COLD">{enumLabel(locale, 'grade', 'COLD')}</option>
+                              <option value="WARM">{enumLabel(locale, 'grade', 'WARM')}</option>
+                              <option value="HOT">{enumLabel(locale, 'grade', 'HOT')}</option>
                             </select>
                           </div>
                           <div className="identity-field">
-                            <label htmlFor={`sales-lead-status-${lead.id}`}>Qualification</label>
+                            <label htmlFor={`sales-lead-status-${lead.id}`}>
+                              {t('sales.qualification')}
+                            </label>
                             <select
                               id={`sales-lead-status-${lead.id}`}
                               name="status"
                               defaultValue="QUALIFIED"
                             >
-                              <option value="QUALIFYING">Qualifying</option>
-                              <option value="QUALIFIED">Qualified</option>
-                              <option value="DISQUALIFIED">Disqualified</option>
+                              <option value="QUALIFYING">
+                                {enumLabel(locale, 'leadStatus', 'QUALIFYING')}
+                              </option>
+                              <option value="QUALIFIED">
+                                {enumLabel(locale, 'leadStatus', 'QUALIFIED')}
+                              </option>
+                              <option value="DISQUALIFIED">
+                                {enumLabel(locale, 'leadStatus', 'DISQUALIFIED')}
+                              </option>
                             </select>
                           </div>
                         </div>
                         <div className="identity-field">
-                          <label htmlFor={`sales-lead-notes-${lead.id}`}>Qualification notes</label>
+                          <label htmlFor={`sales-lead-notes-${lead.id}`}>
+                            {t('sales.qualificationNotes')}
+                          </label>
                           <textarea id={`sales-lead-notes-${lead.id}`} name="notes" rows={2} />
                         </div>
                         <div className="identity-field">
                           <label htmlFor={`sales-lead-reason-${lead.id}`}>
-                            Disqualification reason
+                            {t('sales.disqualificationReason')}
                           </label>
                           <input id={`sales-lead-reason-${lead.id}`} name="reason" />
                         </div>
                         <button className="ds-button ds-button--secondary" type="submit">
-                          Update qualification
+                          {t('sales.updateQualification')}
                         </button>
                       </form>
                     ) : (
-                      <p className="identity-muted">Converted into an opportunity.</p>
+                      <p className="identity-muted">{t('sales.convertedNote')}</p>
                     )}
                   </article>
                 ))}
               </div>
             ) : (
               <EmptyState
-                title="No sales leads yet"
-                description="Reference an active CRM customer to start qualification."
+                title={t('sales.noLeadsTitle')}
+                description={t('sales.noLeadsDescription')}
               />
             )}
           </Stack>
@@ -282,19 +331,29 @@ export default async function SalesPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">OPPORTUNITIES</p>
-                <h2>Commercial pipeline</h2>
+                <p className="ds-eyebrow">{t('sales.opportunitiesEyebrow')}</p>
+                <h2>{t('sales.opportunitiesHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Stage-guarded</StatusBadge>
+              <StatusBadge tone="info">{t('sales.stageGuarded')}</StatusBadge>
             </div>
             {openStageOptions(dashboard).length ? (
               <form action={createSalesOpportunity} className="identity-form">
                 <div className="identity-form-grid">
-                  <Field scope="opportunity" name="customerId" label="CRM customer ID" required />
-                  <Field scope="opportunity" name="leadId" label="Lead ID (optional)" />
-                  <Field scope="opportunity" name="name" label="Opportunity name" required />
+                  <Field
+                    scope="opportunity"
+                    name="customerId"
+                    label={t('sales.customerId')}
+                    required
+                  />
+                  <Field scope="opportunity" name="leadId" label={t('sales.leadIdOptional')} />
+                  <Field
+                    scope="opportunity"
+                    name="name"
+                    label={t('sales.opportunityName')}
+                    required
+                  />
                   <div className="identity-field">
-                    <label htmlFor="sales-opportunity-stage">Pipeline / initial stage</label>
+                    <label htmlFor="sales-opportunity-stage">{t('sales.pipelineStage')}</label>
                     <select
                       id="sales-opportunity-stage"
                       name="pipelineStage"
@@ -302,7 +361,7 @@ export default async function SalesPage({ searchParams }: PageProps) {
                       defaultValue=""
                     >
                       <option value="" disabled>
-                        Select an open stage
+                        {t('sales.selectOpenStage')}
                       </option>
                       {openStageOptions(dashboard).map((option) => (
                         <option key={option.value} value={option.value}>
@@ -314,7 +373,7 @@ export default async function SalesPage({ searchParams }: PageProps) {
                   <Field
                     scope="opportunity"
                     name="currencyCode"
-                    label="Currency"
+                    label={t('common.currency')}
                     value="EGP"
                     required
                     maxLength={3}
@@ -322,7 +381,7 @@ export default async function SalesPage({ searchParams }: PageProps) {
                   <Field
                     scope="opportunity"
                     name="expectedValueMinor"
-                    label="Expected value (minor units)"
+                    label={t('sales.expectedValue')}
                     type="number"
                     value="0"
                     required
@@ -330,18 +389,18 @@ export default async function SalesPage({ searchParams }: PageProps) {
                   <Field
                     scope="opportunity"
                     name="expectedCloseDate"
-                    label="Expected close"
+                    label={t('sales.expectedClose')}
                     type="date"
                   />
                 </div>
                 <button className="ds-button ds-button--primary" type="submit">
-                  Create opportunity
+                  {t('sales.createOpportunity')}
                 </button>
               </form>
             ) : (
               <EmptyState
-                title="Create a pipeline first"
-                description="An opportunity requires at least one active open pipeline stage."
+                title={t('sales.createPipelineFirstTitle')}
+                description={t('sales.createPipelineFirstDescription')}
               />
             )}
 
@@ -350,42 +409,48 @@ export default async function SalesPage({ searchParams }: PageProps) {
                 <table className="identity-table">
                   <thead>
                     <tr>
-                      <th>Opportunity</th>
-                      <th>Stage</th>
-                      <th>Value</th>
-                      <th>Probability</th>
-                      <th>Lifecycle</th>
+                      <th>{t('sales.column.opportunity')}</th>
+                      <th>{t('sales.column.stage')}</th>
+                      <th>{t('sales.column.value')}</th>
+                      <th>{t('sales.column.probability')}</th>
+                      <th>{t('sales.column.lifecycle')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {dashboard.opportunities.map((opportunity) => (
                       <tr key={opportunity.id}>
-                        <td data-label="Opportunity">
+                        <td data-label={t('sales.column.opportunity')}>
                           <strong>{opportunity.name}</strong>
                           <small className="identity-muted">
-                            {opportunity.customerName ?? opportunity.customerId}
+                            {opportunity.customerName ?? <bdi>{opportunity.customerId}</bdi>}
                           </small>
                         </td>
-                        <td data-label="Stage">
+                        <td data-label={t('sales.column.stage')}>
                           <StatusBadge tone={opportunityTone(opportunity.status)}>
                             {opportunity.stageName}
                           </StatusBadge>
                         </td>
-                        <td data-label="Value">
-                          {formatCurrency(
+                        <td data-label={t('sales.column.value')}>
+                          {formatMoneyMinor(
+                            locale,
                             Number(opportunity.expectedValueMinor),
                             opportunity.currencyCode,
                           )}
                         </td>
-                        <td data-label="Probability">
-                          {String(Math.round(opportunity.probabilityBps / 100))}%
+                        <td data-label={t('sales.column.probability')}>
+                          {formatNumber(locale, Math.round(opportunity.probabilityBps / 100))}%
                         </td>
-                        <td data-label="Lifecycle">
+                        <td data-label={t('sales.column.lifecycle')}>
                           {opportunity.status === 'OPEN' ? (
-                            <OpportunityControls opportunity={opportunity} dashboard={dashboard} />
+                            <OpportunityControls
+                              opportunity={opportunity}
+                              dashboard={dashboard}
+                              locale={locale}
+                              t={t}
+                            />
                           ) : (
                             <StatusBadge tone={opportunityTone(opportunity.status)}>
-                              {opportunity.status}
+                              {enumLabel(locale, 'opportunityStatus', opportunity.status)}
                             </StatusBadge>
                           )}
                         </td>
@@ -396,8 +461,8 @@ export default async function SalesPage({ searchParams }: PageProps) {
               </div>
             ) : (
               <EmptyState
-                title="No opportunities yet"
-                description="Convert a qualified customer into pipeline value."
+                title={t('sales.noOpportunitiesTitle')}
+                description={t('sales.noOpportunitiesDescription')}
               />
             )}
           </Stack>
@@ -407,35 +472,40 @@ export default async function SalesPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">ACTIVITIES</p>
-                <h2>Tasks and touchpoints</h2>
+                <p className="ds-eyebrow">{t('sales.activitiesEyebrow')}</p>
+                <h2>{t('sales.activitiesHeading')}</h2>
               </div>
-              <StatusBadge tone="neutral">Operational follow-up</StatusBadge>
+              <StatusBadge tone="neutral">{t('sales.operationalFollowUp')}</StatusBadge>
             </div>
             <form action={addSalesActivity} className="identity-form">
               <div className="identity-form-grid">
-                <Field scope="activity" name="customerId" label="CRM customer ID" required />
-                <Field scope="activity" name="opportunityId" label="Opportunity ID" />
-                <Field scope="activity" name="leadId" label="Lead ID" />
+                <Field scope="activity" name="customerId" label={t('sales.customerId')} required />
+                <Field scope="activity" name="opportunityId" label={t('sales.opportunityId')} />
+                <Field scope="activity" name="leadId" label={t('sales.leadId')} />
                 <div className="identity-field">
-                  <label htmlFor="sales-activity-type">Type</label>
+                  <label htmlFor="sales-activity-type">{t('sales.activityType')}</label>
                   <select id="sales-activity-type" name="type" defaultValue="TASK">
-                    <option value="TASK">Task</option>
-                    <option value="CALL">Call</option>
-                    <option value="EMAIL">Email</option>
-                    <option value="MEETING">Meeting</option>
-                    <option value="NOTE">Note</option>
+                    <option value="TASK">{enumLabel(locale, 'activityType', 'TASK')}</option>
+                    <option value="CALL">{enumLabel(locale, 'activityType', 'CALL')}</option>
+                    <option value="EMAIL">{enumLabel(locale, 'activityType', 'EMAIL')}</option>
+                    <option value="MEETING">{enumLabel(locale, 'activityType', 'MEETING')}</option>
+                    <option value="NOTE">{enumLabel(locale, 'activityType', 'NOTE')}</option>
                   </select>
                 </div>
-                <Field scope="activity" name="subject" label="Subject" required />
-                <Field scope="activity" name="dueAt" label="Due at" type="datetime-local" />
+                <Field scope="activity" name="subject" label={t('sales.subject')} required />
+                <Field
+                  scope="activity"
+                  name="dueAt"
+                  label={t('sales.dueAt')}
+                  type="datetime-local"
+                />
               </div>
               <div className="identity-field">
-                <label htmlFor="sales-activity-body">Details</label>
+                <label htmlFor="sales-activity-body">{t('common.details')}</label>
                 <textarea id="sales-activity-body" name="body" rows={2} />
               </div>
               <button className="ds-button ds-button--primary" type="submit">
-                Add activity
+                {t('sales.addActivity')}
               </button>
             </form>
 
@@ -447,19 +517,21 @@ export default async function SalesPage({ searchParams }: PageProps) {
                       <div>
                         <h3>{activity.subject}</h3>
                         <p className="identity-muted">
-                          {activity.type}
-                          {activity.dueAt ? ` · due ${formatDate(activity.dueAt)}` : ''}
+                          {enumLabel(locale, 'activityType', activity.type)}
+                          {activity.dueAt
+                            ? ` · ${t('sales.dueDate', { date: formatDateTime(locale, activity.dueAt) })}`
+                            : ''}
                         </p>
                       </div>
                       <StatusBadge tone={activity.status === 'DONE' ? 'success' : 'warning'}>
-                        {activity.status}
+                        {enumLabel(locale, 'activityStatus', activity.status)}
                       </StatusBadge>
                     </div>
                     {activity.status === 'PLANNED' ? (
                       <form action={completeSalesActivity}>
                         <input type="hidden" name="activityId" value={activity.id} />
                         <button className="ds-button ds-button--secondary" type="submit">
-                          Mark complete
+                          {t('sales.markComplete')}
                         </button>
                       </form>
                     ) : null}
@@ -468,8 +540,8 @@ export default async function SalesPage({ searchParams }: PageProps) {
               </div>
             ) : (
               <EmptyState
-                title="No activities yet"
-                description="Schedule the next sales touchpoint or task."
+                title={t('sales.noActivitiesTitle')}
+                description={t('sales.noActivitiesDescription')}
               />
             )}
           </Stack>
@@ -482,21 +554,25 @@ export default async function SalesPage({ searchParams }: PageProps) {
 function OpportunityControls({
   opportunity,
   dashboard,
+  locale,
+  t,
 }: {
   opportunity: SalesDashboard['opportunities'][number];
   dashboard: SalesDashboard;
+  locale: Locale;
+  t: Translator;
 }) {
   const pipeline = dashboard.pipelines.find((item) => item.id === opportunity.pipelineId);
   const openStages = pipeline?.stages.filter((stage) => stage.terminalKind === 'OPEN') ?? [];
   const terminalStages = pipeline?.stages.filter((stage) => stage.terminalKind !== 'OPEN') ?? [];
   return (
     <details>
-      <summary>Update</summary>
+      <summary>{t('common.update')}</summary>
       <Stack gap="compact">
         <form action={moveSalesOpportunity} className="identity-form identity-form--compact">
           <input type="hidden" name="opportunityId" value={opportunity.id} />
           <div className="identity-field">
-            <label htmlFor={`sales-move-${opportunity.id}`}>Open stage</label>
+            <label htmlFor={`sales-move-${opportunity.id}`}>{t('sales.openStage')}</label>
             <select
               id={`sales-move-${opportunity.id}`}
               name="stageId"
@@ -504,17 +580,17 @@ function OpportunityControls({
             >
               {openStages.map((stage) => (
                 <option key={stage.id} value={stage.id}>
-                  {stage.name} · {String(Math.round(stage.probabilityBps / 100))}%
+                  {stage.name} · {formatNumber(locale, Math.round(stage.probabilityBps / 100))}%
                 </option>
               ))}
             </select>
           </div>
           <div className="identity-field">
-            <label htmlFor={`sales-move-reason-${opportunity.id}`}>Reason</label>
+            <label htmlFor={`sales-move-reason-${opportunity.id}`}>{t('common.reason')}</label>
             <input id={`sales-move-reason-${opportunity.id}`} name="reason" />
           </div>
           <button className="ds-button ds-button--secondary" type="submit">
-            Move stage
+            {t('sales.moveStage')}
           </button>
         </form>
         {terminalStages.map((stage) => (
@@ -528,12 +604,16 @@ function OpportunityControls({
             <input type="hidden" name="status" value={stage.terminalKind} />
             {stage.terminalKind === 'WON' ? (
               <div className="identity-field">
-                <label htmlFor={`sales-won-order-${opportunity.id}`}>Won order ID (optional)</label>
+                <label htmlFor={`sales-won-order-${opportunity.id}`}>
+                  {t('sales.wonOrderIdOptional')}
+                </label>
                 <input id={`sales-won-order-${opportunity.id}`} name="orderId" />
               </div>
             ) : (
               <div className="identity-field">
-                <label htmlFor={`sales-loss-reason-${opportunity.id}`}>Loss reason</label>
+                <label htmlFor={`sales-loss-reason-${opportunity.id}`}>
+                  {t('sales.lossReason')}
+                </label>
                 <input id={`sales-loss-reason-${opportunity.id}`} name="reason" required />
               </div>
             )}
@@ -545,7 +625,7 @@ function OpportunityControls({
               }
               type="submit"
             >
-              Mark {stage.terminalKind.toLowerCase()}
+              {t(stage.terminalKind === 'WON' ? 'sales.markWon' : 'sales.markLost')}
             </button>
           </form>
         ))}
@@ -610,26 +690,8 @@ function opportunityTone(status: string): 'neutral' | 'info' | 'success' | 'warn
   return 'info';
 }
 
-function failureMessage(result: { kind: string; detail?: string }): string {
-  if (result.kind === 'authentication_required') return 'Sign in and select an organization first.';
-  if (result.kind === 'configuration_error') return 'The server API is not configured.';
-  return result.detail ?? 'The Sales API could not load this workspace.';
-}
-
-function formatMoney(minor: number): string {
-  return new Intl.NumberFormat('en', { maximumFractionDigits: 0 }).format(minor / 100);
-}
-
-function formatCurrency(minor: number, currency: string): string {
-  try {
-    return new Intl.NumberFormat('en', { style: 'currency', currency }).format(minor / 100);
-  } catch {
-    return `${(minor / 100).toFixed(2)} ${currency}`;
-  }
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  );
+function failureMessage(result: { kind: string }, t: Translator): string {
+  if (result.kind === 'authentication_required') return t('common.message.signIn');
+  if (result.kind === 'configuration_error') return t('common.message.notConfigured');
+  return t('sales.unavailableDescription');
 }

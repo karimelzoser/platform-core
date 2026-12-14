@@ -1,4 +1,8 @@
 import { cookies } from 'next/headers';
+import { enumLabel } from '../../i18n/enums';
+import { formatDateTime, type Locale } from '../../i18n/locale';
+import { translate } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import { TicketMutationForms } from './ticket-mutation-forms';
 
 export const dynamic = 'force-dynamic';
@@ -45,9 +49,10 @@ interface Assignee {
 }
 
 export default async function TicketPage({ params }: { params: Promise<{ ticketId: string }> }) {
+  const { locale, t } = await getTranslations();
   const { ticketId } = await params;
   const [result, access, assignees] = await Promise.all([
-    loadTicket(ticketId),
+    loadTicket(locale, ticketId),
     loadAccess(),
     loadAssignees(),
   ]);
@@ -55,16 +60,17 @@ export default async function TicketPage({ params }: { params: Promise<{ ticketI
   return (
     <main className="customers-page">
       <a className="back-link" href="/tickets">
-        Back to tickets
+        {t('ticketDetail.back')}
       </a>
       {result.kind === 'success' ? (
         <>
           <header className="customer-profile-header">
             <div>
-              <p className="eyebrow">TICKETS</p>
+              <p className="eyebrow">{t('tickets.eyebrow')}</p>
               <h1>{result.ticket.title}</h1>
               <p>
-                {result.ticket.status} · {result.ticket.priority}
+                {enumLabel(locale, 'ticketStatus', result.ticket.status)} ·{' '}
+                {enumLabel(locale, 'priority', result.ticket.priority)}
               </p>
             </div>
           </header>
@@ -72,22 +78,26 @@ export default async function TicketPage({ params }: { params: Promise<{ ticketI
             className="customer-card customer-card-wide"
             aria-labelledby="ticket-links-heading"
           >
-            <h2 id="ticket-links-heading">Linked records</h2>
+            <h2 id="ticket-links-heading">{t('ticketDetail.linkedRecords')}</h2>
             <ul className="detail-list">
               <li>
-                <strong>Customer</strong>
+                <strong>{t('ticketDetail.customer')}</strong>
                 {result.ticket.customerId ? (
-                  <a href={`/customers/${result.ticket.customerId}`}>Open linked customer</a>
+                  <a href={`/customers/${result.ticket.customerId}`}>
+                    {t('ticketDetail.openCustomer')}
+                  </a>
                 ) : (
-                  <span>Not linked</span>
+                  <span>{t('ticketDetail.notLinked')}</span>
                 )}
               </li>
               <li>
-                <strong>Conversation</strong>
+                <strong>{t('ticketDetail.conversation')}</strong>
                 {result.ticket.conversationId ? (
-                  <a href={`/inbox/${result.ticket.conversationId}`}>Open linked conversation</a>
+                  <a href={`/inbox/${result.ticket.conversationId}`}>
+                    {t('ticketDetail.openConversation')}
+                  </a>
                 ) : (
-                  <span>Not linked</span>
+                  <span>{t('ticketDetail.notLinked')}</span>
                 )}
               </li>
             </ul>
@@ -105,24 +115,26 @@ export default async function TicketPage({ params }: { params: Promise<{ ticketI
               <h2 id="ticket-sla-heading">SLA</h2>
               <ul className="detail-list">
                 <li>
-                  <strong>First response</strong>
+                  <strong>{t('ticketDetail.firstResponse')}</strong>
                   <span>
                     {result.ticket.firstResponseAt
-                      ? `Responded ${new Date(result.ticket.firstResponseAt).toLocaleString()}`
-                      : formatDue(result.ticket.firstResponseDueAt)}
+                      ? t('ticketDetail.responded', {
+                          date: formatDateTime(locale, result.ticket.firstResponseAt),
+                        })
+                      : formatDue(locale, result.ticket.firstResponseDueAt)}
                   </span>
                 </li>
                 <li>
-                  <strong>Resolution</strong>
-                  <span>{formatDue(result.ticket.resolutionDueAt)}</span>
+                  <strong>{t('ticketDetail.resolution')}</strong>
+                  <span>{formatDue(locale, result.ticket.resolutionDueAt)}</span>
                 </li>
               </ul>
               {result.ticket.slaEvents.length ? (
                 <ul className="detail-list">
                   {result.ticket.slaEvents.map((event) => (
                     <li key={event.id}>
-                      <strong>{event.eventType.replaceAll('_', ' ')}</strong>
-                      <small>{new Date(event.occurredAt).toLocaleString()}</small>
+                      <strong>{enumLabel(locale, 'slaEvent', event.eventType)}</strong>
+                      <small>{formatDateTime(locale, event.occurredAt)}</small>
                     </li>
                   ))}
                 </ul>
@@ -133,28 +145,33 @@ export default async function TicketPage({ params }: { params: Promise<{ ticketI
             className="customer-card customer-card-wide"
             aria-labelledby="ticket-comments-heading"
           >
-            <h2 id="ticket-comments-heading">Timeline</h2>
+            <h2 id="ticket-comments-heading">{t('ticketDetail.timeline')}</h2>
             {result.ticket.comments.length ? (
               <ul className="detail-list">
                 {result.ticket.comments.map((comment) => (
                   <li key={comment.id}>
-                    <strong>{comment.visibility}</strong>
+                    <strong>{enumLabel(locale, 'ticketVisibility', comment.visibility)}</strong>
                     <span>{comment.body}</span>
                     <small>
-                      {new Date(comment.createdAt).toLocaleString()}
-                      {comment.authorId ? ` · ${comment.authorId}` : ''}
+                      {formatDateTime(locale, comment.createdAt)}
+                      {comment.authorId ? (
+                        <>
+                          {' · '}
+                          <bdi>{comment.authorId}</bdi>
+                        </>
+                      ) : null}
                     </small>
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="muted">No comments recorded.</p>
+              <p className="muted">{t('ticketDetail.noComments')}</p>
             )}
           </section>
         </>
       ) : (
         <section className="state-panel customer-state">
-          <h1>Ticket unavailable</h1>
+          <h1>{t('ticketDetail.unavailable')}</h1>
           <p>{result.detail}</p>
         </section>
       )}
@@ -162,8 +179,10 @@ export default async function TicketPage({ params }: { params: Promise<{ ticketI
   );
 }
 
-function formatDue(value: string | null): string {
-  return value ? `Due ${new Date(value).toLocaleString()}` : 'No SLA policy is assigned.';
+function formatDue(locale: Locale, value: string | null): string {
+  return value
+    ? translate(locale, 'ticketDetail.due', { date: formatDateTime(locale, value) })
+    : translate(locale, 'ticketDetail.noSlaPolicy');
 }
 
 async function loadAccess(): Promise<
@@ -207,6 +226,7 @@ async function loadAssignees(): Promise<
 }
 
 async function loadTicket(
+  locale: Locale,
   ticketId: string,
 ): Promise<{ kind: 'success'; ticket: TicketDetail } | { kind: 'error'; detail: string }> {
   const store = await cookies();
@@ -214,16 +234,17 @@ async function loadTicket(
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { kind: 'error', detail: 'Sign in and select an organization.' };
+    return { kind: 'error', detail: translate(locale, 'ticketDetail.error.signIn') };
   try {
     const response = await fetch(new URL(`/v1/tickets/${encodeURIComponent(ticketId)}`, baseUrl), {
       headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
     });
-    if (response.status === 404) return { kind: 'error', detail: 'Ticket not found.' };
+    if (response.status === 404)
+      return { kind: 'error', detail: translate(locale, 'ticketDetail.error.notFound') };
     return response.ok
       ? { kind: 'success', ticket: (await response.json()) as TicketDetail }
-      : { kind: 'error', detail: 'Ticket API request failed.' };
+      : { kind: 'error', detail: translate(locale, 'ticketDetail.error.loadFailed') };
   } catch {
-    return { kind: 'error', detail: 'Ticket API is unavailable.' };
+    return { kind: 'error', detail: translate(locale, 'ticketDetail.error.unavailable') };
   }
 }

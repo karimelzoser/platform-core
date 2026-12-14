@@ -2,8 +2,15 @@
 
 import { cookies } from 'next/headers';
 import { revalidatePath } from 'next/cache';
+import { getLocale } from '../i18n/server';
+import { translate, type MessageKey } from '../i18n/messages';
 
 const refreshPath = revalidatePath as (path: string) => void;
+
+// User-visible errors follow the request locale (cookie/profile/browser).
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 export async function decideApproval(formData: FormData): Promise<void> {
   const approvalId = formData.get('approvalId');
@@ -41,14 +48,14 @@ export async function executeMergeApproval(
   formData: FormData,
 ): Promise<ExecuteApprovalState> {
   const approvalId = formData.get('approvalId');
-  if (typeof approvalId !== 'string' || !approvalId) return { error: 'Invalid approval request.' };
+  if (typeof approvalId !== 'string' || !approvalId)
+    return { error: await tr('approvals.error.invalidRequest') };
 
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before executing the merge.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('approvals.error.signInFirst') };
 
   try {
     const response = await fetch(
@@ -64,11 +71,11 @@ export async function executeMergeApproval(
     );
     if (!response.ok)
       return {
-        error: 'The approved merge could not be executed. Verify its status and your permission.',
+        error: await tr('approvals.error.mergeFailed'),
       };
     return { completed: true };
   } catch {
-    return { error: 'The approval service is currently unavailable.' };
+    return { error: await tr('approvals.error.unavailable') };
   }
 }
 
@@ -77,13 +84,13 @@ export async function executeSlaPolicyApproval(
   formData: FormData,
 ): Promise<ExecuteApprovalState> {
   const approvalId = formData.get('approvalId');
-  if (typeof approvalId !== 'string' || !approvalId) return { error: 'Invalid approval request.' };
+  if (typeof approvalId !== 'string' || !approvalId)
+    return { error: await tr('approvals.error.invalidRequest') };
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before executing the SLA policy.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('approvals.error.signInFirst') };
   try {
     const response = await fetch(
       new URL(`/v1/approvals/${encodeURIComponent(approvalId)}/execute-sla-policy`, baseUrl),
@@ -98,11 +105,11 @@ export async function executeSlaPolicyApproval(
     );
     if (!response.ok)
       return {
-        error: 'The approved SLA policy could not be created. Verify its status and permission.',
+        error: await tr('approvals.error.policyCreateFailed'),
       };
     return { completed: true };
   } catch {
-    return { error: 'The approval service is currently unavailable.' };
+    return { error: await tr('approvals.error.unavailable') };
   }
 }
 
@@ -111,13 +118,13 @@ export async function executeSlaPolicyArchiveApproval(
   formData: FormData,
 ): Promise<ExecuteApprovalState> {
   const approvalId = formData.get('approvalId');
-  if (typeof approvalId !== 'string' || !approvalId) return { error: 'Invalid approval request.' };
+  if (typeof approvalId !== 'string' || !approvalId)
+    return { error: await tr('approvals.error.invalidRequest') };
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before executing the SLA policy archive.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('approvals.error.signInFirst') };
   try {
     const response = await fetch(
       new URL(
@@ -135,12 +142,11 @@ export async function executeSlaPolicyArchiveApproval(
     );
     if (!response.ok)
       return {
-        error:
-          'The approved SLA policy archive could not be executed. Verify its status and permission.',
+        error: await tr('approvals.error.policyArchiveFailed'),
       };
     return { completed: true };
   } catch {
-    return { error: 'The approval service is currently unavailable.' };
+    return { error: await tr('approvals.error.unavailable') };
   }
 }
 
@@ -149,13 +155,13 @@ export async function executeProviderActionApproval(
   formData: FormData,
 ): Promise<ExecuteApprovalState> {
   const approvalId = formData.get('approvalId');
-  if (typeof approvalId !== 'string' || !approvalId) return { error: 'Invalid approval request.' };
+  if (typeof approvalId !== 'string' || !approvalId)
+    return { error: await tr('approvals.error.invalidRequest') };
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before executing the provider action.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('approvals.error.signInFirst') };
   try {
     const response = await fetch(
       new URL(`/v1/approvals/${encodeURIComponent(approvalId)}/execute-provider-action`, baseUrl),
@@ -170,13 +176,42 @@ export async function executeProviderActionApproval(
     );
     if (!response.ok)
       return {
-        error:
-          'The approved provider action could not be queued. Verify its status and permission.',
+        error: await tr('approvals.error.providerActionFailed'),
       };
     refreshPath('/approvals');
     refreshPath('/integrations');
     return { completed: true };
   } catch {
-    return { error: 'The approval service is currently unavailable.' };
+    return { error: await tr('approvals.error.unavailable') };
+  }
+}
+
+/*
+ * Status of one approval, for the surface that asked for it. Uses the same
+ * approvals list the inbox uses. Returns 'unknown' when this person cannot
+ * read the list, so the caller keeps its waiting state instead of guessing.
+ */
+export async function checkApprovalStatus(
+  approvalId: string,
+): Promise<'REQUESTED' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'CONSUMED' | 'unknown'> {
+  const store = await cookies();
+  const token = store.get('platform_access_token')?.value;
+  const tenantId = store.get('platform_tenant_id')?.value;
+  const baseUrl = process.env.API_INTERNAL_URL;
+  if (!token || !tenantId || !baseUrl) return 'unknown';
+  try {
+    const response = await fetch(new URL('/v1/approvals', baseUrl), {
+      headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
+      cache: 'no-store',
+    });
+    if (!response.ok) return 'unknown';
+    const items = (await response.json()) as { id: string; status: string }[];
+    const found = items.find((item) => item.id === approvalId);
+    if (!found) return 'unknown';
+    return ['REQUESTED', 'APPROVED', 'REJECTED', 'EXPIRED', 'CONSUMED'].includes(found.status)
+      ? (found.status as 'REQUESTED' | 'APPROVED' | 'REJECTED' | 'EXPIRED' | 'CONSUMED')
+      : 'unknown';
+  } catch {
+    return 'unknown';
   }
 }

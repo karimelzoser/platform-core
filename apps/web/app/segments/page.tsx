@@ -1,4 +1,7 @@
 import { cookies } from 'next/headers';
+import { enumLabel } from '../i18n/enums';
+import { translatePlural } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import {
   CreateDynamicSegmentForm,
   CreateSegmentForm,
@@ -21,6 +24,7 @@ interface SessionAccess {
 }
 
 export default async function SegmentsPage() {
+  const { locale, t } = await getTranslations();
   const [result, access] = await Promise.all([loadSegments(), loadAccess()]);
   const canManageSegments =
     access.kind === 'success' && access.access.permissions.includes('crm.segments.manage');
@@ -28,31 +32,33 @@ export default async function SegmentsPage() {
     <main className="customers-page">
       <header className="customers-header">
         <div>
-          <p className="eyebrow">CUSTOMER 360</p>
-          <h1>Segments</h1>
-          <p>Static and tag-rule dynamic segments are live.</p>
+          <p className="eyebrow">{t('customerDetail.eyebrow')}</p>
+          <h1>{t('segments.title')}</h1>
+          <p>{t('segments.intro')}</p>
         </div>
       </header>
       <div className="customer-detail-grid">
         <section className="customer-card" aria-labelledby="create-segment-heading">
-          <h2 id="create-segment-heading">Create static segment</h2>
+          <h2 id="create-segment-heading">{t('segments.createStatic')}</h2>
           <CreateSegmentForm />
         </section>
         <section className="customer-card" aria-labelledby="create-dynamic-segment-heading">
-          <h2 id="create-dynamic-segment-heading">Create dynamic segment</h2>
+          <h2 id="create-dynamic-segment-heading">{t('segments.createDynamic')}</h2>
           <CreateDynamicSegmentForm />
         </section>
         <section className="customer-card" aria-labelledby="segment-list-heading">
-          <h2 id="segment-list-heading">Tenant segments</h2>
+          <h2 id="segment-list-heading">{t('segments.listTitle')}</h2>
           {result.kind === 'success' ? (
             result.items.length ? (
               <ul className="detail-list">
                 {result.items.map((segment) => (
                   <li key={segment.id}>
                     <strong>{segment.name}</strong>
-                    <span>{segment.description ?? 'No description'}</span>
+                    <span>{segment.description ?? t('segments.noDescription')}</span>
                     <small>
-                      {segment.mode} · {segment.status} · {segment.memberCount} members
+                      {enumLabel(locale, 'segmentMode', segment.mode)} ·{' '}
+                      {enumLabel(locale, 'segmentStatus', segment.status)} ·{' '}
+                      {translatePlural(locale, 'segments.members', segment.memberCount)}
                     </small>
                     {canManageSegments &&
                     segment.mode === 'DYNAMIC' &&
@@ -63,10 +69,10 @@ export default async function SegmentsPage() {
                 ))}
               </ul>
             ) : (
-              <p className="muted">No segments exist for this tenant.</p>
+              <p className="muted">{t('segments.empty')}</p>
             )
           ) : (
-            <p className="muted">Segments are currently unavailable.</p>
+            <p className="muted">{t('segments.unavailable')}</p>
           )}
         </section>
       </div>

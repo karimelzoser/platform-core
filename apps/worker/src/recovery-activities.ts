@@ -6,6 +6,7 @@ import {
   type RecoveryWorkflowReference,
   type RecoveryWorkflowSnapshot,
 } from '@platform/recovery';
+import { withActivitySupport } from './activity-support.js';
 
 export interface RecoveryActivities {
   recoverySnapshot(reference: RecoveryWorkflowReference): Promise<RecoveryWorkflowSnapshot>;
@@ -27,11 +28,11 @@ export function createRecoveryActivities(
     permissions: ['recovery.execute'],
   });
   return {
-    recoverySnapshot: (input) => {
+    recoverySnapshot: withActivitySupport(async (input) => {
       const reference = recoveryWorkflowReferenceSchema.parse(input);
       return lifecycle.snapshot(context(reference), reference);
-    },
-    expireRecovery: async (input) => {
+    }),
+    expireRecovery: withActivitySupport(async (input) => {
       const reference = recoveryWorkflowReferenceSchema.parse(input);
       const requestContext = context(reference);
       const snapshot = await lifecycle.snapshot(requestContext, reference);
@@ -41,6 +42,6 @@ export function createRecoveryActivities(
         reference.opportunityId,
       );
       return { status: expired.result.status };
-    },
+    }),
   };
 }

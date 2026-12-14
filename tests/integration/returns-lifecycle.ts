@@ -71,7 +71,7 @@ async function approvedEvidence(
       ${approvalId}::uuid, ${requestContext.tenantId}::uuid,
       ${requestContext.actorId ?? null}::uuid, ${action.action}, ${action.permission},
       ${action.risk}, ${action.resource.type}, ${action.resource.id},
-      ${approvalActionDigest(action)}, ${JSON.stringify(action)}::jsonb,
+      ${approvalActionDigest(action, requestContext.actorId ?? requestContext.subject)}, ${JSON.stringify({ ...action, requestedBy: requestContext.actorId ?? requestContext.subject })}::jsonb,
       'returns_lifecycle_approved_fixture', 'APPROVED', ${approverA}::uuid,
       now(), now() + interval '1 hour'
     )`.execute(transaction);
@@ -145,7 +145,7 @@ async function main(): Promise<void> {
     });
     await returns.upsertPolicy(contextA, 'returns-policy-lifecycle', policyInput, policyApproval);
 
-    const createdOrder = await commerce.createOrder(contextA, 'returns-order', {
+    const createdOrder = await commerce.createOrder(contextA, 'returns-order-create', {
       storeId: storeA,
       orderNumber: `RETURNS-${Date.now().toString(36)}`,
       currency: 'EGP',
@@ -172,7 +172,7 @@ async function main(): Promise<void> {
         set status = 'CONFIRMED', financial_status = 'PAID', updated_at = now()
         where id = ${orderId}::uuid`.execute(transaction);
     });
-    const payment = await commerce.recordPayment(contextA, 'returns-payment', {
+    const payment = await commerce.recordPayment(contextA, 'returns-payment-record', {
       storeId: storeA,
       orderId,
       kind: 'SALE',
@@ -207,8 +207,8 @@ async function main(): Promise<void> {
       customerNote: 'Lifecycle damaged item',
       lines: [{ orderLineId, quantity: 1 }],
     };
-    const requested = await returns.createRequest(contextA, 'returns-request', requestInput);
-    const replay = await returns.createRequest(contextA, 'returns-request', requestInput);
+    const requested = await returns.createRequest(contextA, 'returns-request-create', requestInput);
+    const replay = await returns.createRequest(contextA, 'returns-request-create', requestInput);
     assert.equal(replay.replayed, true);
     assert.equal(replay.result.requestId, requested.result.requestId);
     await assert.rejects(
@@ -228,7 +228,7 @@ async function main(): Promise<void> {
       resourceId: requested.result.requestId,
       input: reviewInput,
     });
-    await returns.reviewRequest(contextA, 'returns-review', reviewInput, reviewApproval);
+    await returns.reviewRequest(contextA, 'returns-review-request', reviewInput, reviewApproval);
 
     let detail = await returns.get(contextA, requested.result.requestId);
     assert.ok(detail);
@@ -332,7 +332,7 @@ async function main(): Promise<void> {
     assert.equal(reconciled.result.status, 'SUCCEEDED');
     detail = await returns.get(contextA, requested.result.requestId);
     assert.equal(detail?.refunds[0]?.status, 'SUCCEEDED');
-    await returns.resolveRequest(contextA, 'returns-resolve', requested.result.requestId);
+    await returns.resolveRequest(contextA, 'returns-resolve-request', requested.result.requestId);
 
     const orderAfterRefund = await commerce.getOrder(contextA, orderId);
     assert.equal(orderAfterRefund?.financialStatus, 'PARTIALLY_REFUNDED');

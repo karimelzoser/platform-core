@@ -1,6 +1,16 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { enumLabel, type EnumGroup } from '../../i18n/enums';
+import { formatNumber, type Locale } from '../../i18n/locale';
+import { translator, type MessageKey } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import './routing.css';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('shipping.routing.title')} | ${t('shell.brand')}` };
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -64,41 +74,41 @@ interface RoutingCatalog {
   serviceZoneRules: ServiceZoneRuleItem[];
 }
 
-type LoadResult = { kind: 'success'; catalog: RoutingCatalog } | { kind: 'error'; detail: string };
+type LoadResult =
+  | { kind: 'success'; catalog: RoutingCatalog }
+  | { kind: 'error'; detail: MessageKey };
 
 export default async function ShippingRoutingPage() {
+  const { locale, t } = await getTranslations();
   const result = await loadRoutingCatalog();
 
   return (
     <main className="customers-page shipping-routing-page">
       <header className="customer-profile-header shipping-routing-header">
         <div>
-          <p className="eyebrow">SHIPPING / ROUTING</p>
-          <h1>Routing intelligence</h1>
-          <p dir="auto">
-            Canonical geography, normalized customer addresses, shipping zones, carrier-native
-            mappings, and service eligibility remain separated so provider changes never corrupt
-            customer or order data.
-          </p>
+          <p className="eyebrow">{t('shipping.routing.eyebrow')}</p>
+          <h1>{t('shipping.routing.title')}</h1>
+          <p>{t('shipping.routing.description')}</p>
         </div>
         <Link className="shipping-routing-back" href="/shipping">
-          Back to shipments
+          {t('shipping.routing.back')}
         </Link>
       </header>
 
       {result.kind === 'success' ? (
-        <RoutingWorkspace catalog={result.catalog} />
+        <RoutingWorkspace catalog={result.catalog} locale={locale} />
       ) : (
         <section className="state-panel customer-state">
-          <h2>Routing configuration unavailable</h2>
-          <p>{result.detail}</p>
+          <h2>{t('shipping.routing.unavailableTitle')}</h2>
+          <p>{t(result.detail)}</p>
         </section>
       )}
     </main>
   );
 }
 
-function RoutingWorkspace({ catalog }: { catalog: RoutingCatalog }) {
+function RoutingWorkspace({ catalog, locale }: { catalog: RoutingCatalog; locale: Locale }) {
+  const t = translator(locale);
   const activeLocations = catalog.locations.filter((item) => item.status === 'ACTIVE');
   const activeZones = catalog.zones.filter((item) => item.status === 'ACTIVE');
   const allowedRules = catalog.serviceZoneRules.filter(
@@ -110,13 +120,25 @@ function RoutingWorkspace({ catalog }: { catalog: RoutingCatalog }) {
 
   return (
     <>
-      <section className="shipping-routing-summary" aria-label="Routing intelligence summary">
-        <RoutingMetric label="Canonical locations" value={String(activeLocations.length)} />
-        <RoutingMetric label="Active zones" value={String(activeZones.length)} />
-        <RoutingMetric label="Carrier mappings" value={String(catalog.carrierMappings.length)} />
+      <section className="shipping-routing-summary" aria-label={t('shipping.routing.summaryLabel')}>
         <RoutingMetric
-          label="Service rules"
-          value={`${String(allowedRules)} allowed / ${String(blockedRules)} blocked`}
+          label={t('shipping.routing.metric.locations')}
+          value={formatNumber(locale, activeLocations.length)}
+        />
+        <RoutingMetric
+          label={t('shipping.routing.metric.zones')}
+          value={formatNumber(locale, activeZones.length)}
+        />
+        <RoutingMetric
+          label={t('shipping.routing.metric.mappings')}
+          value={formatNumber(locale, catalog.carrierMappings.length)}
+        />
+        <RoutingMetric
+          label={t('shipping.routing.metric.rules')}
+          value={t('shipping.routing.rulesValue', {
+            allowed: formatNumber(locale, allowedRules),
+            blocked: formatNumber(locale, blockedRules),
+          })}
         />
       </section>
 
@@ -124,77 +146,103 @@ function RoutingWorkspace({ catalog }: { catalog: RoutingCatalog }) {
         <article className="shipping-routing-card shipping-routing-card-wide">
           <div className="shipping-routing-card-heading">
             <div>
-              <p className="eyebrow">CANONICAL GEOGRAPHY</p>
-              <h2>Location hierarchy</h2>
+              <p className="eyebrow">{t('shipping.routing.geographyEyebrow')}</p>
+              <h2>{t('shipping.routing.hierarchyTitle')}</h2>
             </div>
-            <span className="shipping-routing-count">{catalog.locations.length}</span>
+            <span className="shipping-routing-count">
+              {formatNumber(locale, catalog.locations.length)}
+            </span>
           </div>
           {catalog.locations.length ? (
-            <div className="shipping-routing-table" role="table" aria-label="Canonical locations">
+            <div
+              className="shipping-routing-table"
+              role="table"
+              aria-label={t('shipping.routing.locationsLabel')}
+            >
               <div className="shipping-routing-row shipping-routing-row-head" role="row">
-                <span role="columnheader">Level</span>
-                <span role="columnheader">Canonical location</span>
-                <span role="columnheader">Code</span>
-                <span role="columnheader">Parent</span>
+                <span role="columnheader">{t('shipping.routing.column.level')}</span>
+                <span role="columnheader">{t('shipping.routing.column.location')}</span>
+                <span role="columnheader">{t('shipping.routing.column.code')}</span>
+                <span role="columnheader">{t('shipping.routing.column.parent')}</span>
               </div>
               {catalog.locations.map((location) => (
                 <div className="shipping-routing-row" key={location.id} role="row">
-                  <span data-label="Level">
-                    <RoutingStatus value={location.level} />
+                  <span data-label={t('shipping.routing.column.level')}>
+                    <RoutingStatus group="locationLevel" locale={locale} value={location.level} />
                   </span>
-                  <span data-label="Canonical location">
-                    <strong>{location.name}</strong>
-                    <small dir="ltr">{location.countryCode}</small>
+                  <span data-label={t('shipping.routing.column.location')}>
+                    <strong>
+                      <bdi>{location.name}</bdi>
+                    </strong>
+                    <small>
+                      <bdi>{location.countryCode}</bdi>
+                    </small>
                   </span>
-                  <span data-label="Code" dir="ltr">
-                    {location.code}
+                  <span data-label={t('shipping.routing.column.code')}>
+                    <bdi>{location.code}</bdi>
                   </span>
-                  <span data-label="Parent" dir="ltr">
-                    {location.parentId ?? 'Root'}
+                  <span data-label={t('shipping.routing.column.parent')}>
+                    {location.parentId ? (
+                      <bdi>{location.parentId}</bdi>
+                    ) : (
+                      t('shipping.routing.root')
+                    )}
                   </span>
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState text="No canonical locations have been configured for this tenant." />
+            <EmptyState text={t('shipping.routing.noLocations')} />
           )}
         </article>
 
         <article className="shipping-routing-card">
           <div className="shipping-routing-card-heading">
             <div>
-              <p className="eyebrow">ZONES</p>
-              <h2>Shipping zones</h2>
+              <p className="eyebrow">{t('shipping.routing.zonesEyebrow')}</p>
+              <h2>{t('shipping.routing.zonesTitle')}</h2>
             </div>
-            <span className="shipping-routing-count">{catalog.zones.length}</span>
+            <span className="shipping-routing-count">
+              {formatNumber(locale, catalog.zones.length)}
+            </span>
           </div>
           {catalog.zones.length ? (
             <div className="shipping-routing-stack">
               {catalog.zones.map((zone) => (
                 <div className="shipping-routing-stack-row" key={zone.id}>
                   <div>
-                    <strong>{zone.name}</strong>
-                    <small dir="ltr">{zone.code}</small>
+                    <strong>
+                      <bdi>{zone.name}</bdi>
+                    </strong>
+                    <small>
+                      <bdi>{zone.code}</bdi>
+                    </small>
                   </div>
                   <div className="shipping-routing-stack-meta">
-                    <RoutingStatus value={zone.status} />
-                    <span>Priority {zone.priority}</span>
+                    <RoutingStatus group="routingStatus" locale={locale} value={zone.status} />
+                    <span>
+                      {t('shipping.routing.priority', {
+                        priority: formatNumber(locale, zone.priority),
+                      })}
+                    </span>
                   </div>
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState text="No delivery zones have been defined." />
+            <EmptyState text={t('shipping.routing.noZones')} />
           )}
         </article>
 
         <article className="shipping-routing-card">
           <div className="shipping-routing-card-heading">
             <div>
-              <p className="eyebrow">ZONE MEMBERSHIP</p>
-              <h2>Coverage rules</h2>
+              <p className="eyebrow">{t('shipping.routing.membershipEyebrow')}</p>
+              <h2>{t('shipping.routing.coverageTitle')}</h2>
             </div>
-            <span className="shipping-routing-count">{catalog.zoneLocations.length}</span>
+            <span className="shipping-routing-count">
+              {formatNumber(locale, catalog.zoneLocations.length)}
+            </span>
           </div>
           {catalog.zoneLocations.length ? (
             <div className="shipping-routing-stack">
@@ -204,75 +252,114 @@ function RoutingWorkspace({ catalog }: { catalog: RoutingCatalog }) {
                   key={`${membership.zone_id ?? 'zone'}:${membership.location_id ?? String(index)}`}
                 >
                   <div>
-                    <strong>{membership.zone_name ?? membership.zone_code ?? 'Zone'}</strong>
+                    <strong>
+                      <bdi>
+                        {membership.zone_name ??
+                          membership.zone_code ??
+                          t('shipping.routing.zoneFallback')}
+                      </bdi>
+                    </strong>
                     <small>
-                      {membership.location_level ?? 'LOCATION'} ·{' '}
-                      {membership.location_name ?? membership.location_code ?? 'Unknown'}
+                      {membership.location_level
+                        ? enumLabel(locale, 'locationLevel', membership.location_level)
+                        : enumLabel(locale, 'locationLevel', 'LOCATION')}{' '}
+                      ·{' '}
+                      <bdi>
+                        {membership.location_name ??
+                          membership.location_code ??
+                          t('shipping.routing.unknown')}
+                      </bdi>
                     </small>
                   </div>
-                  <RoutingStatus value={membership.include_descendants ? 'DESCENDANTS' : 'EXACT'} />
+                  <RoutingStatus
+                    group="routingStatus"
+                    locale={locale}
+                    value={membership.include_descendants ? 'DESCENDANTS' : 'EXACT'}
+                  />
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState text="No canonical locations are assigned to shipping zones." />
+            <EmptyState text={t('shipping.routing.noMembership')} />
           )}
         </article>
 
         <article className="shipping-routing-card shipping-routing-card-wide">
           <div className="shipping-routing-card-heading">
             <div>
-              <p className="eyebrow">CARRIER ADAPTER BOUNDARY</p>
-              <h2>Carrier location mappings</h2>
+              <p className="eyebrow">{t('shipping.routing.carrierEyebrow')}</p>
+              <h2>{t('shipping.routing.mappingsTitle')}</h2>
             </div>
-            <span className="shipping-routing-count">{catalog.carrierMappings.length}</span>
+            <span className="shipping-routing-count">
+              {formatNumber(locale, catalog.carrierMappings.length)}
+            </span>
           </div>
           {catalog.carrierMappings.length ? (
-            <div className="shipping-routing-table" role="table" aria-label="Carrier mappings">
+            <div
+              className="shipping-routing-table"
+              role="table"
+              aria-label={t('shipping.routing.mappingsLabel')}
+            >
               <div className="shipping-routing-row shipping-routing-row-head" role="row">
-                <span role="columnheader">Carrier</span>
-                <span role="columnheader">Canonical location</span>
-                <span role="columnheader">Provider code</span>
-                <span role="columnheader">State</span>
+                <span role="columnheader">{t('shipping.routing.column.carrier')}</span>
+                <span role="columnheader">{t('shipping.routing.column.location')}</span>
+                <span role="columnheader">{t('shipping.routing.column.providerCode')}</span>
+                <span role="columnheader">{t('shipping.column.state')}</span>
               </div>
               {catalog.carrierMappings.map((mapping, index) => (
                 <div className="shipping-routing-row" key={mapping.id ?? String(index)} role="row">
-                  <span data-label="Carrier">
-                    <strong>{mapping.carrier_name ?? 'Carrier'}</strong>
+                  <span data-label={t('shipping.routing.column.carrier')}>
+                    <strong>
+                      <bdi>{mapping.carrier_name ?? t('shipping.routing.carrierFallback')}</bdi>
+                    </strong>
                   </span>
-                  <span data-label="Canonical location">
-                    <strong>{mapping.location_name ?? 'Location'}</strong>
-                    <small>{mapping.location_level ?? 'LOCATION'}</small>
+                  <span data-label={t('shipping.routing.column.location')}>
+                    <strong>
+                      <bdi>{mapping.location_name ?? t('shipping.routing.locationFallback')}</bdi>
+                    </strong>
+                    <small>
+                      {enumLabel(locale, 'locationLevel', mapping.location_level ?? 'LOCATION')}
+                    </small>
                   </span>
-                  <span data-label="Provider code" dir="ltr">
-                    {mapping.external_code ?? '—'}
+                  <span data-label={t('shipping.routing.column.providerCode')}>
+                    {mapping.external_code ? <bdi>{mapping.external_code}</bdi> : '—'}
                   </span>
-                  <span data-label="State">
-                    <RoutingStatus value={mapping.state ?? 'UNKNOWN'} />
+                  <span data-label={t('shipping.column.state')}>
+                    <RoutingStatus
+                      group="routingStatus"
+                      locale={locale}
+                      value={mapping.state ?? 'UNKNOWN'}
+                    />
                   </span>
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState text="No provider-specific geography mappings exist yet." />
+            <EmptyState text={t('shipping.routing.noMappings')} />
           )}
         </article>
 
         <article className="shipping-routing-card shipping-routing-card-wide">
           <div className="shipping-routing-card-heading">
             <div>
-              <p className="eyebrow">SERVICE ELIGIBILITY</p>
-              <h2>Carrier service-zone policy</h2>
+              <p className="eyebrow">{t('shipping.routing.eligibilityEyebrow')}</p>
+              <h2>{t('shipping.routing.policyTitle')}</h2>
             </div>
-            <span className="shipping-routing-count">{catalog.serviceZoneRules.length}</span>
+            <span className="shipping-routing-count">
+              {formatNumber(locale, catalog.serviceZoneRules.length)}
+            </span>
           </div>
           {catalog.serviceZoneRules.length ? (
-            <div className="shipping-routing-table" role="table" aria-label="Service eligibility">
+            <div
+              className="shipping-routing-table"
+              role="table"
+              aria-label={t('shipping.routing.eligibilityLabel')}
+            >
               <div className="shipping-routing-row shipping-routing-row-head" role="row">
-                <span role="columnheader">Carrier</span>
-                <span role="columnheader">Service</span>
-                <span role="columnheader">Zone</span>
-                <span role="columnheader">Eligibility</span>
+                <span role="columnheader">{t('shipping.routing.column.carrier')}</span>
+                <span role="columnheader">{t('shipping.routing.column.service')}</span>
+                <span role="columnheader">{t('shipping.routing.column.zone')}</span>
+                <span role="columnheader">{t('shipping.routing.column.eligibility')}</span>
               </div>
               {catalog.serviceZoneRules.map((rule, index) => (
                 <div
@@ -280,19 +367,29 @@ function RoutingWorkspace({ catalog }: { catalog: RoutingCatalog }) {
                   key={`${rule.carrier_service_id ?? 'service'}:${rule.zone_id ?? String(index)}`}
                   role="row"
                 >
-                  <span data-label="Carrier">{rule.carrier_name ?? 'Carrier'}</span>
-                  <span data-label="Service">
-                    <strong>{rule.service_name ?? 'Service'}</strong>
+                  <span data-label={t('shipping.routing.column.carrier')}>
+                    <bdi>{rule.carrier_name ?? t('shipping.routing.carrierFallback')}</bdi>
                   </span>
-                  <span data-label="Zone">{rule.zone_name ?? 'Zone'}</span>
-                  <span data-label="Eligibility">
-                    <RoutingStatus value={rule.eligibility ?? 'UNKNOWN'} />
+                  <span data-label={t('shipping.routing.column.service')}>
+                    <strong>
+                      <bdi>{rule.service_name ?? t('shipping.routing.serviceFallback')}</bdi>
+                    </strong>
+                  </span>
+                  <span data-label={t('shipping.routing.column.zone')}>
+                    <bdi>{rule.zone_name ?? t('shipping.routing.zoneFallback')}</bdi>
+                  </span>
+                  <span data-label={t('shipping.routing.column.eligibility')}>
+                    <RoutingStatus
+                      group="routingStatus"
+                      locale={locale}
+                      value={rule.eligibility ?? 'UNKNOWN'}
+                    />
                   </span>
                 </div>
               ))}
             </div>
           ) : (
-            <EmptyState text="No carrier service eligibility rules have been configured." />
+            <EmptyState text={t('shipping.routing.noRules')} />
           )}
         </article>
       </section>
@@ -309,10 +406,20 @@ function RoutingMetric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function RoutingStatus({ value }: { value: string }) {
+function RoutingStatus({
+  group,
+  locale,
+  value,
+}: {
+  group: EnumGroup;
+  locale: Locale;
+  value: string;
+}) {
   const normalized = value.toLowerCase().replaceAll('_', '-');
   return (
-    <span className={`shipping-routing-status shipping-routing-status-${normalized}`}>{value}</span>
+    <span className={`shipping-routing-status shipping-routing-status-${normalized}`}>
+      {enumLabel(locale, group, value)}
+    </span>
   );
 }
 
@@ -322,7 +429,7 @@ function EmptyState({ text }: { text: string }) {
 
 async function loadRoutingCatalog(): Promise<LoadResult> {
   const session = await sessionHeaders();
-  if (!session) return { kind: 'error', detail: 'Sign in and select an organization.' };
+  if (!session) return { kind: 'error', detail: 'common.signInFirst' };
 
   try {
     const response = await fetch(new URL('/v1/shipping/routing/catalog', session.baseUrl), {
@@ -330,7 +437,7 @@ async function loadRoutingCatalog(): Promise<LoadResult> {
       cache: 'no-store',
     });
     if (!response.ok) {
-      return { kind: 'error', detail: 'Routing intelligence request failed.' };
+      return { kind: 'error', detail: 'shipping.routing.error.requestFailed' };
     }
     const payload = (await response.json()) as Partial<RoutingCatalog>;
     return {
@@ -344,7 +451,7 @@ async function loadRoutingCatalog(): Promise<LoadResult> {
       },
     };
   } catch {
-    return { kind: 'error', detail: 'Routing intelligence API is unavailable.' };
+    return { kind: 'error', detail: 'shipping.routing.error.apiUnavailable' };
   }
 }
 

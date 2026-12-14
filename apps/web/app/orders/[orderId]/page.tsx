@@ -1,6 +1,16 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { enumLabel } from '../../i18n/enums';
+import { formatDateTime, formatMoneyMinor, formatNumber, type Locale } from '../../i18n/locale';
+import { translatePlural, type MessageKey } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import { OrderWorkflowControls } from '../order-workflow-controls';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('common.order')} | ${t('shell.brand')}` };
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -75,17 +85,18 @@ interface SessionAccess {
 }
 
 export default async function OrderPage({ params }: { params: Promise<{ orderId: string }> }) {
+  const { locale, t } = await getTranslations();
   const { orderId } = await params;
   const [result, access] = await Promise.all([loadOrder(orderId), loadAccess()]);
   if (result.kind === 'error')
     return (
       <main className="customers-page">
         <Link className="back-link" href="/orders">
-          ← Orders
+          {t('orders.back')}
         </Link>
         <section className="state-panel customer-state">
-          <h1>Order unavailable</h1>
-          <p>{result.detail}</p>
+          <h1>{t('orders.detailUnavailableTitle')}</h1>
+          <p>{t(result.detail)}</p>
         </section>
       </main>
     );
@@ -95,108 +106,144 @@ export default async function OrderPage({ params }: { params: Promise<{ orderId:
   return (
     <main className="customers-page">
       <Link className="back-link" href="/orders">
-        ← Orders
+        {t('orders.back')}
       </Link>
       <header className="customer-profile-header order-profile-header">
         <div>
-          <p className="eyebrow">ORDER {order.orderNumber}</p>
-          <h1>{order.orderNumber}</h1>
+          <p className="eyebrow">{t('orders.eyebrowNumber', { number: order.orderNumber })}</p>
+          <h1>
+            <bdi>{order.orderNumber}</bdi>
+          </h1>
           <p>
-            {order.source} · {order.id}
+            <bdi>{order.source}</bdi> · <bdi>{order.id}</bdi>
           </p>
         </div>
-        <div className="order-status-stack" aria-label="Order state">
-          <span className="status-pill">{order.status}</span>
-          <span>{order.financialStatus}</span>
-          <span>{order.fulfillmentStatus}</span>
+        <div className="order-status-stack" aria-label={t('orders.stateLabel')}>
+          <span className="status-pill">{enumLabel(locale, 'orderStatus', order.status)}</span>
+          <span>{enumLabel(locale, 'financialStatus', order.financialStatus)}</span>
+          <span>{enumLabel(locale, 'fulfillmentStatus', order.fulfillmentStatus)}</span>
         </div>
       </header>
 
-      <section className="order-summary-strip" aria-label="Order summary">
-        <SummaryMetric label="Total" value={formatMoney(order.totalMinor, order.currency)} />
-        <SummaryMetric label="Store" value={order.storeId} />
-        <SummaryMetric label="Customer" value={order.customerId ?? 'Guest / unmapped'} />
-        <SummaryMetric label="Updated" value={new Date(order.updatedAt).toLocaleString()} />
+      <section className="order-summary-strip" aria-label={t('orders.summaryLabel')}>
+        <SummaryMetric
+          label={t('orders.metric.total')}
+          value={formatMoney(locale, order.totalMinor, order.currency)}
+        />
+        <SummaryMetric label={t('orders.metric.store')} value={order.storeId} />
+        <SummaryMetric
+          label={t('orders.metric.customer')}
+          value={order.customerId ?? t('orders.guestUnmapped')}
+        />
+        <SummaryMetric
+          label={t('orders.metric.updated')}
+          value={formatDateTime(locale, order.updatedAt)}
+        />
       </section>
 
       <div className="order-detail-grid">
         <section className="customer-card customer-card-wide">
           <div className="order-card-heading">
             <div>
-              <p className="eyebrow">LINE ITEMS</p>
-              <h2>Commercial contents</h2>
+              <p className="eyebrow">{t('orders.linesEyebrow')}</p>
+              <h2>{t('orders.linesTitle')}</h2>
             </div>
-            <span className="status-pill">{order.lines.length} lines</span>
+            <span className="status-pill">
+              {translatePlural(locale, 'orders.linesCount', order.lines.length)}
+            </span>
           </div>
-          <div className="order-table order-lines-table" role="table" aria-label="Order lines">
+          <div
+            className="order-table order-lines-table"
+            role="table"
+            aria-label={t('orders.linesLabel')}
+          >
             <div className="order-table-row order-table-head" role="row">
-              <span role="columnheader">Item</span>
-              <span role="columnheader">SKU</span>
-              <span role="columnheader">Qty</span>
-              <span role="columnheader">Unit</span>
-              <span role="columnheader">Total</span>
+              <span role="columnheader">{t('orders.column.item')}</span>
+              <span role="columnheader">{t('orders.column.sku')}</span>
+              <span role="columnheader">{t('orders.column.qty')}</span>
+              <span role="columnheader">{t('orders.column.unit')}</span>
+              <span role="columnheader">{t('orders.column.total')}</span>
             </div>
             {order.lines.map((line) => (
               <div className="order-table-row" key={line.id} role="row">
-                <span>{line.title}</span>
-                <span>{line.sku ?? '—'}</span>
-                <span>{line.quantity}</span>
-                <span>{formatMoney(line.unitPriceMinor, order.currency)}</span>
-                <span>{formatMoney(line.totalMinor, order.currency)}</span>
+                <span>
+                  <bdi>{line.title}</bdi>
+                </span>
+                <span>{line.sku ? <bdi>{line.sku}</bdi> : '—'}</span>
+                <span>{formatNumber(locale, line.quantity)}</span>
+                <span>{formatMoney(locale, line.unitPriceMinor, order.currency)}</span>
+                <span>{formatMoney(locale, line.totalMinor, order.currency)}</span>
               </div>
             ))}
           </div>
         </section>
 
         <section className="customer-card">
-          <p className="eyebrow">PAYMENTS</p>
-          <h2>Recorded payment state</h2>
+          <p className="eyebrow">{t('orders.paymentsEyebrow')}</p>
+          <h2>{t('orders.paymentsTitle')}</h2>
           {order.payments.length ? (
             <ul className="detail-list">
               {order.payments.map((payment) => (
                 <li key={payment.id}>
-                  <strong>{payment.kind}</strong>
-                  <span>{formatMoney(payment.amountMinor, payment.currency)}</span>
-                  <small>{payment.status}</small>
+                  <strong>{enumLabel(locale, 'paymentKind', payment.kind)}</strong>
+                  <span>{formatMoney(locale, payment.amountMinor, payment.currency)}</span>
+                  <small>{enumLabel(locale, 'financialStatus', payment.status)}</small>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No canonical payment records.</p>
+            <p className="muted">{t('orders.noPayments')}</p>
           )}
         </section>
 
         <section className="customer-card">
-          <p className="eyebrow">FULFILLMENT</p>
-          <h2>Recorded fulfillment state</h2>
+          <p className="eyebrow">{t('orders.fulfillmentEyebrow')}</p>
+          <h2>{t('orders.fulfillmentTitle')}</h2>
           {order.fulfillments.length ? (
             <ul className="detail-list">
               {order.fulfillments.map((fulfillment) => (
                 <li key={fulfillment.id}>
-                  <strong>{fulfillment.status}</strong>
-                  <span>{fulfillment.id}</span>
+                  <strong>{enumLabel(locale, 'fulfillmentStatus', fulfillment.status)}</strong>
+                  <span>
+                    <bdi>{fulfillment.id}</bdi>
+                  </span>
                   <small>
                     {fulfillment.fulfilledAt
-                      ? new Date(fulfillment.fulfilledAt).toLocaleString()
-                      : 'Not fulfilled'}
+                      ? formatDateTime(locale, fulfillment.fulfilledAt)
+                      : t('orders.notFulfilled')}
                   </small>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No fulfillment records.</p>
+            <p className="muted">{t('orders.noFulfillments')}</p>
           )}
         </section>
       </div>
 
       {workflow ? (
         <>
-          <section className="order-workflow-overview" aria-label="Order workflow state">
-            <SummaryMetric label="Confirmation" value={workflow.confirmationState} />
-            <SummaryMetric label="Duplicates" value={workflow.duplicateState} />
-            <SummaryMetric label="Modification" value={workflow.modificationState} />
-            <SummaryMetric label="Cancellation" value={workflow.cancellationState} />
-            <SummaryMetric label="Provider sync" value={workflow.providerSyncState} />
+          <section className="order-workflow-overview" aria-label={t('orders.workflowLabel')}>
+            <SummaryMetric
+              label={t('orders.workflow.confirmation')}
+              value={enumLabel(locale, 'workflowState', workflow.confirmationState)}
+            />
+            <SummaryMetric
+              label={t('orders.workflow.duplicates')}
+              value={enumLabel(locale, 'workflowState', workflow.duplicateState)}
+            />
+            <SummaryMetric
+              label={t('orders.workflow.modification')}
+              value={enumLabel(locale, 'workflowState', workflow.modificationState)}
+            />
+            <SummaryMetric
+              label={t('orders.workflow.cancellation')}
+              value={enumLabel(locale, 'workflowState', workflow.cancellationState)}
+            />
+            <SummaryMetric
+              label={t('orders.workflow.providerSync')}
+              value={enumLabel(locale, 'workflowState', workflow.providerSyncState)}
+            />
           </section>
           <OrderWorkflowControls
             orderId={order.id}
@@ -206,15 +253,18 @@ export default async function OrderPage({ params }: { params: Promise<{ orderId:
           />
           {workflow.providerActions.length ? (
             <section className="customer-card customer-card-wide">
-              <p className="eyebrow">PROVIDER ACTIVITY</p>
-              <h2>Durable external actions</h2>
+              <p className="eyebrow">{t('orders.providerEyebrow')}</p>
+              <h2>{t('orders.providerTitle')}</h2>
               <ul className="detail-list">
                 {workflow.providerActions.map((action) => (
                   <li key={action.providerActionId}>
-                    <strong>{action.operation}</strong>
-                    <span>{action.providerActionId}</span>
+                    <strong>{enumLabel(locale, 'providerOperation', action.operation)}</strong>
+                    <span>
+                      <bdi>{action.providerActionId}</bdi>
+                    </span>
                     <small>
-                      {action.state} · {new Date(action.createdAt).toLocaleString()}
+                      {enumLabel(locale, 'workflowState', action.state)} ·{' '}
+                      {formatDateTime(locale, action.createdAt)}
                     </small>
                   </li>
                 ))}
@@ -224,8 +274,8 @@ export default async function OrderPage({ params }: { params: Promise<{ orderId:
         </>
       ) : (
         <section className="state-panel customer-state">
-          <h2>Workflow state unavailable</h2>
-          <p>The canonical order exists, but no workflow state is attached yet.</p>
+          <h2>{t('orders.workflowUnavailableTitle')}</h2>
+          <p>{t('orders.workflowUnavailableDescription')}</p>
         </section>
       )}
     </main>
@@ -245,24 +295,24 @@ async function loadOrder(
   orderId: string,
 ): Promise<
   | { kind: 'success'; order: OrderDetail; workflow: WorkflowDetail | null }
-  | { kind: 'error'; detail: string }
+  | { kind: 'error'; detail: MessageKey }
 > {
   const session = await sessionHeaders();
-  if (!session) return { kind: 'error', detail: 'Sign in and select an organization.' };
+  if (!session) return { kind: 'error', detail: 'common.signInFirst' };
   try {
     const response = await fetch(new URL(`/v1/commerce/orders/${orderId}`, session.baseUrl), {
       headers: session.headers,
       cache: 'no-store',
     });
-    if (response.status === 404) return { kind: 'error', detail: 'Order not found.' };
-    if (!response.ok) return { kind: 'error', detail: 'Commerce order request failed.' };
+    if (response.status === 404) return { kind: 'error', detail: 'orders.error.notFound' };
+    if (!response.ok) return { kind: 'error', detail: 'orders.error.requestFailed' };
     const payload = (await response.json()) as {
       order: OrderDetail;
       workflow: WorkflowDetail | null;
     };
     return { kind: 'success', ...payload };
   } catch {
-    return { kind: 'error', detail: 'Commerce API is unavailable.' };
+    return { kind: 'error', detail: 'orders.error.apiUnavailable' };
   }
 }
 
@@ -298,8 +348,8 @@ async function sessionHeaders(): Promise<
   };
 }
 
-function formatMoney(minor: string, currency: string): string {
+function formatMoney(locale: Locale, minor: string, currency: string): string {
   const value = Number(minor);
   if (!Number.isSafeInteger(value)) return `${minor} ${currency}`;
-  return new Intl.NumberFormat('en', { style: 'currency', currency }).format(value / 100);
+  return formatMoneyMinor(locale, value, currency);
 }

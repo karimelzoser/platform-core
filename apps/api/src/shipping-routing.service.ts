@@ -12,8 +12,8 @@ import {
 } from '@platform/database';
 import { z } from 'zod';
 
-const uuidSchema = z.string().uuid();
-const metadataSchema = z.record(z.unknown()).default({});
+const uuidSchema = z.guid();
+const metadataSchema = z.record(z.string(), z.unknown()).default({});
 const countryCodeSchema = z
   .string()
   .trim()
@@ -34,21 +34,21 @@ const createLocationSchema = z
   .superRefine((input, context) => {
     if (input.level === 'COUNTRY' && input.parentId) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['parentId'],
         message: 'COUNTRY locations cannot have a parent',
       });
     }
     if (input.level !== 'COUNTRY' && !input.parentId) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['parentId'],
         message: `${input.level} locations require a parent`,
       });
     }
     if (input.level === 'COUNTRY' && input.code.toUpperCase() !== input.countryCode) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['code'],
         message: 'COUNTRY location code must equal countryCode',
       });
@@ -201,6 +201,7 @@ export class ShippingRoutingService {
         permission: 'shipping.shipments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'shipping.location', id: locationId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.location.created',
           data: () => ({
@@ -298,6 +299,7 @@ export class ShippingRoutingService {
         permission: 'shipping.shipments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'shipping.zone', id: zoneId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.zone.created',
           data: () => ({ zoneId, code: validated.code }),

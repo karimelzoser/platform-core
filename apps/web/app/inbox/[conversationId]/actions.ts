@@ -2,6 +2,13 @@
 
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
+import { translate, type MessageKey } from '../../i18n/messages';
+import { getLocale } from '../../i18n/server';
+
+// User-visible errors follow the request locale.
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 export interface SendConversationMessageState {
   error?: string;
@@ -48,24 +55,24 @@ export async function sendConversationMessage(
   const submissionId = formData.get('submissionId');
   const upload = formData.get('attachment');
   if (typeof conversationId !== 'string' || !conversationId) {
-    return { error: 'The conversation could not be identified.' };
+    return { error: await tr('conversation.error.notIdentified') };
   }
-  if (typeof body !== 'string' || !body.trim()) return { error: 'Write a message before sending.' };
-  if (body.length > 20_000) return { error: 'Messages are limited to 20,000 characters.' };
+  if (typeof body !== 'string' || !body.trim())
+    return { error: await tr('conversation.error.writeMessage') };
+  if (body.length > 20_000) return { error: await tr('conversation.error.tooLong') };
 
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId)
-    return { error: 'Sign in and select an organization before sending a message.' };
-  if (!baseUrl) return { error: 'Messaging workspace configuration is incomplete.' };
+  if (!token || !tenantId) return { error: await tr('conversation.error.signInSend') };
+  if (!baseUrl) return { error: await tr('conversation.error.notConfigured') };
 
   try {
     const attachments = [] as unknown[];
     if (upload instanceof File && upload.size > 0) {
       if (upload.size > 700_000)
-        return { error: 'Attachments are limited to 700 KB in development.' };
+        return { error: await tr('conversation.error.attachmentTooLarge') };
       const mediaType = upload.type.startsWith('image/') ? 'IMAGE' : 'DOCUMENT';
       const mediaResponse = await fetch(new URL('/v1/media', baseUrl), {
         method: 'POST',
@@ -81,8 +88,7 @@ export async function sendConversationMessage(
           bytesBase64: Buffer.from(await upload.arrayBuffer()).toString('base64'),
         }),
       });
-      if (!mediaResponse.ok)
-        return { error: 'The attachment could not be stored. Nothing was sent.' };
+      if (!mediaResponse.ok) return { error: await tr('conversation.error.attachmentFailed') };
       attachments.push(await mediaResponse.json());
     }
     const response = await fetch(
@@ -100,14 +106,11 @@ export async function sendConversationMessage(
       },
     );
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session no longer has permission to send messages.' };
-    if (response.status === 409)
-      return {
-        error: 'This send request conflicts with an existing request. Refresh and try again.',
-      };
-    if (!response.ok) return { error: 'The message could not be queued. Nothing was sent.' };
+      return { error: await tr('conversation.error.noPermission') };
+    if (response.status === 409) return { error: await tr('conversation.error.conflict') };
+    if (!response.ok) return { error: await tr('conversation.error.queueFailed') };
   } catch {
-    return { error: 'The messaging API is unavailable. Nothing was sent.' };
+    return { error: await tr('conversation.error.apiUnavailable') };
   }
   return { queued: true };
 }

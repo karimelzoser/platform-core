@@ -1,4 +1,7 @@
 import { cookies } from 'next/headers';
+import type { Locale } from '../../i18n/locale';
+import { translate } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import { BulkTagForm } from './bulk-tag-form';
 
 export const dynamic = 'force-dynamic';
@@ -17,33 +20,34 @@ interface Tag {
 }
 
 export default async function BulkTagPage() {
-  const result = await loadData();
+  const { locale, t } = await getTranslations();
+  const result = await loadData(locale);
   return (
     <main className="customers-page">
       <a className="back-link" href="/customers">
-        Back to customers
+        {t('customerDetail.back')}
       </a>
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">CUSTOMER 360</p>
-          <h1>Bulk tag customers</h1>
-          <p>
-            Assignments are permission-checked, audited, idempotent, and limited to 100 customers.
-          </p>
+          <p className="eyebrow">{t('customerDetail.eyebrow')}</p>
+          <h1>{t('bulkTag.title')}</h1>
+          <p>{t('bulkTag.intro')}</p>
         </div>
       </header>
       <section className="customer-card customer-card-wide">
         {result.kind === 'success' ? (
           <BulkTagForm customers={result.customers} tags={result.tags} />
         ) : (
-          <p className="muted">Customer or tag data is currently unavailable.</p>
+          <p className="muted">{t('bulkTag.unavailable')}</p>
         )}
       </section>
     </main>
   );
 }
 
-async function loadData(): Promise<
+async function loadData(
+  locale: Locale,
+): Promise<
   | { kind: 'success'; customers: readonly { id: string; name: string }[]; tags: readonly Tag[] }
   | { kind: 'error' }
 > {
@@ -66,7 +70,7 @@ async function loadData(): Promise<
       kind: 'success',
       customers: customers.items.map((customer) => ({
         id: customer.id,
-        name: customerName(customer),
+        name: customerName(locale, customer),
       })),
       tags,
     };
@@ -75,11 +79,11 @@ async function loadData(): Promise<
   }
 }
 
-function customerName(customer: Customer): string {
+function customerName(locale: Locale, customer: Customer): string {
   return (
     customer.displayName ??
     ([customer.firstName, customer.lastName].filter(Boolean).join(' ') ||
       customer.companyName ||
-      'Unnamed customer')
+      translate(locale, 'customers.unnamed'))
   );
 }

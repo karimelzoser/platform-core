@@ -1,0 +1,8 @@
+# Alternative to the systemd timers in ops/systemd/ for hosts without
+# systemd timer management. Install ONE of the two, never both.
+# Adjust the checkout path. Output goes to a log file the operator owns;
+# failures also surface via the PlatformBackupStale alert (no marker).
+#
+# crontab -e   (as the user that may drive Docker)
+30 2 * * * cd /opt/platform-core && ./scripts/vps/backup.sh >> /var/log/platform-backup.log 2>&1
+0 4 1-7 * 0 cd /opt/platform-core && latest=$(ls -d docker/vps/backups/20*T*Z 2>/dev/null | sort | tail -n 1) && test -n "$latest" && ./scripts/vps/restore-drill.sh "$latest" >> /var/log/platform-restore-drill.log 2>&1

@@ -118,6 +118,7 @@ void test('development email fixture verifies, normalizes, syncs, and preserves 
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     },
   );
 
@@ -167,5 +168,5 @@ void test('development email fixture verifies, normalizes, syncs, and preserves 
   const registry = new ConnectorRegistry();
   registry.register(developmentEmailConnector);
   assert.deepEqual(registry.keys(), ['development-email']);
-  assert.equal(providerBoundary('email')?.implementationState, 'DEVELOPMENT_FIXTURE');
+  assert.equal(providerBoundary('email')?.implementationState, 'REAL_ADAPTER_FLAG_GATED');
 });

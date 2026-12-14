@@ -1,4 +1,8 @@
 import { cookies } from 'next/headers';
+import { enumLabel } from '../i18n/enums';
+import { formatDateTime, type Locale } from '../i18n/locale';
+import { translate, translatePlural } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import { ConnectionControls } from './connection-controls';
 import { DevelopmentProviderActionControls } from './development-provider-action-controls';
 import { WebhookSubscriptionControls } from './webhook-subscription-controls';
@@ -44,57 +48,79 @@ interface ConnectionView extends IntegrationConnection {
 }
 
 export default async function IntegrationsPage() {
-  const result = await loadConnections();
+  const { locale, t } = await getTranslations();
+  const result = await loadConnections(locale);
   return (
     <main className="customers-page">
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">INTEGRATIONS</p>
-          <h1>Connection health</h1>
-          <p>Live tenant-scoped connection state and recorded health checks.</p>
+          <p className="eyebrow">{t('integrations.eyebrow')}</p>
+          <h1>{t('integrations.title')}</h1>
+          <p>{t('integrations.intro')}</p>
         </div>
       </header>
       <section className="state-panel customer-state" aria-labelledby="integration-preview-heading">
-        <h2 id="integration-preview-heading">Provider adapters are under development</h2>
-        <p>
-          This workspace reports real connection records only. Development Web Chat and Development
-          API are disposable preview fixtures; Meta, Shopify, WooCommerce, and production providers
-          are not represented as working integrations.
-        </p>
+        <h2 id="integration-preview-heading">{t('integrations.previewTitle')}</h2>
+        <p>{t('integrations.previewNote')}</p>
       </section>
       {result.kind === 'success' ? (
         result.items.length ? (
           <section
             className="customer-card customer-card-wide"
-            aria-label="Integration connections"
+            aria-label={t('integrations.connectionsLabel')}
           >
             <ul className="detail-list">
               {result.items.map((connection) => (
                 <li key={connection.id}>
                   <strong>{connection.displayName}</strong>
                   <span>
-                    {connection.connectorKey} · {connection.status}
-                    {connection.health ? ` · health ${connection.health.status}` : ''}
+                    <code>{connection.connectorKey}</code> ·{' '}
+                    {enumLabel(locale, 'connectionStatus', connection.status)}
+                    {connection.health
+                      ? ` · ${t('integrations.health', {
+                          status: enumLabel(locale, 'health', connection.health.status),
+                        })}`
+                      : ''}
                     {connection.latestSync
-                      ? ` · ${connection.latestSync.kind.toLowerCase()} sync ${connection.latestSync.state.toLowerCase()}`
-                      : ' · no sync recorded'}
+                      ? ` · ${t('integrations.syncState', {
+                          kind: enumLabel(locale, 'syncKind', connection.latestSync.kind),
+                          state: enumLabel(locale, 'syncState', connection.latestSync.state),
+                        })}`
+                      : ` · ${t('integrations.noSync')}`}
                   </span>
                   <small>
                     {connection.lastValidatedAt
-                      ? `Validated ${new Date(connection.lastValidatedAt).toLocaleString()}`
-                      : 'Not validated yet'}
+                      ? t('integrations.validated', {
+                          date: formatDateTime(locale, connection.lastValidatedAt),
+                        })
+                      : t('integrations.notValidated')}
                     {connection.health?.latencyMs === null || connection.health === null
                       ? ''
-                      : ` · ${String(connection.health.latencyMs)} ms`}
+                      : ` · ${t('integrations.latency', { value: connection.health.latencyMs })}`}
                     {connection.lastErrorCode ? ` · ${connection.lastErrorCode}` : ''}
                     {connection.latestSync
-                      ? ` · ${String(connection.latestSync.progress.items ?? 0)} item(s)`
+                      ? ` · ${translatePlural(
+                          locale,
+                          'integrations.items',
+                          connection.latestSync.progress.items ?? 0,
+                        )}`
                       : ''}
                     {connection.activeWebhookCount
-                      ? ` · ${String(connection.activeWebhookCount)} active webhook(s)`
+                      ? ` · ${translatePlural(
+                          locale,
+                          'integrations.activeWebhooks',
+                          connection.activeWebhookCount,
+                        )}`
                       : ''}
                     {connection.latestProviderAction
-                      ? ` · latest action ${connection.latestProviderAction.actionType} ${connection.latestProviderAction.state.toLowerCase()}`
+                      ? ` · ${t('integrations.latestAction', {
+                          action: connection.latestProviderAction.actionType,
+                          state: enumLabel(
+                            locale,
+                            'providerActionState',
+                            connection.latestProviderAction.state,
+                          ),
+                        })}`
                       : ''}
                   </small>
                   {connection.status === 'CONNECTED' || connection.status === 'DEGRADED' ? (
@@ -118,16 +144,13 @@ export default async function IntegrationsPage() {
           </section>
         ) : (
           <section className="state-panel customer-state">
-            <h2>No connections yet</h2>
-            <p>
-              There are no tenant integration records. Provider connection setup is intentionally
-              unavailable until its adapter is implemented and reviewed.
-            </p>
+            <h2>{t('integrations.emptyTitle')}</h2>
+            <p>{t('integrations.emptyDescription')}</p>
           </section>
         )
       ) : (
         <section className="state-panel customer-state">
-          <h2>Integrations unavailable</h2>
+          <h2>{t('integrations.unavailable')}</h2>
           <p>{result.detail}</p>
         </section>
       )}
@@ -135,21 +158,21 @@ export default async function IntegrationsPage() {
   );
 }
 
-async function loadConnections(): Promise<
-  { kind: 'success'; items: ConnectionView[] } | { kind: 'error'; detail: string }
-> {
+async function loadConnections(
+  locale: Locale,
+): Promise<{ kind: 'success'; items: ConnectionView[] } | { kind: 'error'; detail: string }> {
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { kind: 'error', detail: 'Sign in and select an organization to load integrations.' };
+    return { kind: 'error', detail: translate(locale, 'integrations.error.signInLoad') };
   try {
     const response = await fetch(new URL('/v1/integrations/connections', baseUrl), {
       headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
     });
     if (!response.ok)
-      return { kind: 'error', detail: 'Integration API request failed or is not permitted.' };
+      return { kind: 'error', detail: translate(locale, 'integrations.error.loadFailed') };
     const connections = (await response.json()) as IntegrationConnection[];
     const items = await Promise.all(
       connections.map(async (connection): Promise<ConnectionView> => {
@@ -197,7 +220,7 @@ async function loadConnections(): Promise<
     );
     return { kind: 'success', items };
   } catch {
-    return { kind: 'error', detail: 'Integration API is unavailable.' };
+    return { kind: 'error', detail: translate(locale, 'integrations.error.unavailable') };
   }
 }
 

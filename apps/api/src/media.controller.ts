@@ -39,12 +39,18 @@ export class MediaController {
     if (!bytes.byteLength || bytes.byteLength > 700_000)
       throw new BadRequestException('Development media is limited to 700,000 bytes');
     const context = await this.context(authorization, tenantId, correlationId);
-    return this.media.registerLocalBytes(context, {
-      mediaType: parsed.mediaType as 'IMAGE' | 'DOCUMENT' | 'AUDIO' | 'VIDEO',
-      contentType: parsed.contentType,
-      fileName: parsed.fileName,
-      bytes,
-    });
+    try {
+      return await this.media.registerLocalBytes(context, {
+        mediaType: parsed.mediaType as 'IMAGE' | 'DOCUMENT' | 'AUDIO' | 'VIDEO',
+        contentType: parsed.contentType,
+        fileName: parsed.fileName,
+        bytes,
+      });
+    } catch (error) {
+      throw new BadRequestException(
+        error instanceof Error ? error.message : 'Invalid media payload',
+      );
+    }
   }
 
   private json(body: Buffer): Record<string, unknown> {

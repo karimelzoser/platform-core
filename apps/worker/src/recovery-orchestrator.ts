@@ -1,3 +1,4 @@
+import { commandObserver } from './observability.js';
 import { CommandAuthorizer, OpaClient } from '@platform/authorization';
 import { CommandExecutor } from '@platform/command-execution';
 import { eventEnvelopeSchema } from '@platform/contracts';
@@ -6,11 +7,16 @@ import {
   recoveryWorkflowReferenceSchema,
   type RecoveryWorkflowReference,
 } from '@platform/recovery';
-import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { AckPolicy, DeliverPolicy, StringCodec, type NatsConnection } from 'nats';
 import { fileURLToPath } from 'node:url';
 import { createRecoveryActivities } from './recovery-activities.js';
+import {
+  COORDINATION_MAX_DELIVER,
+  handleCoordinationFailure,
+  startOrSignalWorkflow,
+} from './coordination-support.js';
 
 const taskQueue = 'platform-recovery-v1';
 const codec = StringCodec();
@@ -33,6 +39,8 @@ export async function startRecoveryOrchestrator(options: {
         endpoint: new URL('/v1/data/platform/authorization/decision', options.opaUrl),
       }),
     ),
+    undefined,
+    { observer: commandObserver },
   );
   const activities = createRecoveryActivities(options.database, commands);
   const worker = await Worker.create({
@@ -52,7 +60,7 @@ export async function startRecoveryOrchestrator(options: {
       ack_policy: AckPolicy.Explicit,
       deliver_policy: DeliverPolicy.All,
       filter_subject: 'platform.recovery.>',
-      max_deliver: 8,
+      max_deliver: COORDINATION_MAX_DELIVER,
       ack_wait: 30_000_000_000,
     });
   }
@@ -73,44 +81,18 @@ export async function startRecoveryOrchestrator(options: {
         }
         const reference = await committedReference(options.database, event);
         await activities.recoverySnapshot(reference);
-        if (event.type === 'recovery.opportunity.created') {
-          try {
-            await client.workflow.start('recoveryExpiryWorkflow', {
-              taskQueue,
-              workflowId: reference.workflowId,
-              args: [reference],
-              workflowIdReusePolicy: 'REJECT_DUPLICATE',
-            });
-          } catch (error) {
-            if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
-          }
-        } else {
-          // signalWithStart covers recovery arriving before the creation delivery.
-          try {
-            await client.workflow.signalWithStart('recoveryExpiryWorkflow', {
-              taskQueue,
-              workflowId: reference.workflowId,
-              args: [reference],
-              signal: 'refreshRecovery',
-              signalArgs: [],
-              workflowIdReusePolicy: 'REJECT_DUPLICATE',
-            });
-          } catch (error) {
-            // Duplicate conversion delivery must not restart a terminal history.
-            if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
-          }
-        }
+        await startOrSignalWorkflow({
+          client,
+          workflowType: 'recoveryExpiryWorkflow',
+          taskQueue,
+          workflowId: reference.workflowId,
+          reference,
+          mode: event.type === 'recovery.opportunity.created' ? 'start' : 'signal',
+          signalName: 'refreshRecovery',
+        });
         message.ack();
-      } catch {
-        console.error(
-          JSON.stringify({
-            level: 'error',
-            event: 'recovery_event_coordination_failed',
-            streamSequence: message.info.streamSequence,
-            attempt: message.info.deliveryCount,
-          }),
-        );
-        message.nak(5_000);
+      } catch (error) {
+        handleCoordinationFailure('recovery', message, error);
       }
     }
   })();

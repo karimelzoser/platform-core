@@ -10,7 +10,7 @@ import {
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
-import { CommandExecutionError } from '@platform/command-execution';
+import { ApprovalRequiredError, CommandExecutionError } from '@platform/command-execution';
 import { ZodError } from 'zod';
 import {
   AuthenticatedContextService,
@@ -380,6 +380,7 @@ export class IdentityController {
       if (error instanceof ZodError)
         throw new BadRequestException(error.issues[0]?.message ?? 'Invalid input');
       if (error instanceof IdentityInvariantError) throw new ConflictException(error.message);
+      if (error instanceof ApprovalRequiredError) throw error;
       if (error instanceof CommandExecutionError) {
         if (error.code === 'authorization_denied') throw new ForbiddenException(error.message);
         if (error.code === 'approval_required' || error.code === 'approval_unavailable') {
@@ -393,6 +394,20 @@ export class IdentityController {
 }
 
 function parsedObject(body: unknown): Record<string, unknown> {
+  // API bootstrap parses application/json as a raw Buffer (see main.ts);
+  // every controller must decode it. Treating the Buffer as an object made
+  // every identity POST fail with "<field> is required".
+  if (Buffer.isBuffer(body)) {
+    try {
+      const parsed: unknown = JSON.parse(body.toString('utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('JSON object required');
+      }
+      return parsed as Record<string, unknown>;
+    } catch {
+      throw new BadRequestException('JSON object body is required');
+    }
+  }
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new BadRequestException('JSON object body is required');
   }

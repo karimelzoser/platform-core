@@ -14,9 +14,11 @@ body {
   min-height: 100vh;
   background: var(--paper);
   color: var(--ink);
-  font-family: Arial, sans-serif;
+  /* System stack with Arabic-capable faces; no webfont dependency. */
+  font-family: -apple-system, 'Segoe UI', Roboto, 'Noto Sans Arabic', 'IBM Plex Sans Arabic',
+    Tahoma, Arial, sans-serif;
 }
-.direction-control {
+.language-toggle {
   display: flex;
   width: min(1200px, calc(100% - 2rem));
   margin: 0.75rem auto -1.25rem;
@@ -25,16 +27,17 @@ body {
   color: var(--muted);
   font-size: 0.8rem;
 }
-.direction-control button {
-  border: 1px solid var(--line);
+.language-toggle button {
+  border: 1px solid #7c8794;
   border-radius: 999px;
-  padding: 0.3rem 0.55rem;
-  background: white;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.8rem;
+  background: #e9edf1;
   color: var(--ink);
   cursor: pointer;
   font: inherit;
 }
-.direction-control button[aria-pressed='true'] {
+.language-toggle button[aria-pressed='true'] {
   border-color: var(--accent);
   color: var(--accent);
   font-weight: 700;
@@ -85,7 +88,7 @@ a {
 .surface-link:hover,
 .surface-link:focus-visible {
   border-color: var(--accent);
-  outline: 3px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 .workspace-header {
@@ -128,7 +131,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 .customers-page {
@@ -290,11 +293,15 @@ textarea:focus-visible {
   gap: 0.5rem;
 }
 .approval-actions button {
-  border: 1px solid var(--line);
-  border-radius: 0.4rem;
-  padding: 0.35rem 0.6rem;
+  border: 1px solid #7c8794;
+  border-radius: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0.5rem 1rem;
+  background: #e9edf1;
+  color: var(--ink);
   cursor: pointer;
   font: inherit;
+  font-weight: 700;
 }
 .customer-search {
   margin: 2rem 0 1rem;
@@ -328,7 +335,7 @@ textarea:focus-visible {
   font-weight: 700;
 }
 .customer-table-wrap {
-  overflow: hidden;
+  overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 0.85rem;
   background: white;
@@ -403,7 +410,7 @@ textarea:focus-visible {
   }
 }
 @media (max-width: 520px) {
-  .direction-control {
+  .language-toggle {
     flex-wrap: wrap;
     margin-bottom: -0.75rem;
   }
@@ -456,4 +463,207 @@ textarea:focus-visible {
     font-size: 0.8rem;
     font-weight: 700;
   }
+}
+
+[dir='rtl'] .eyebrow {
+  letter-spacing: 0;
+}
+
+/* Operator list search/filter rows (inbox, customers, tickets).
+   Flex + logical properties only, so RTL mirrors without extra rules. */
+.list-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.75rem;
+  margin: 1.5rem 0 0.75rem;
+}
+.list-filters label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+.list-filters label.list-filters-search {
+  flex: 1 1 16rem;
+}
+.list-filters input,
+.list-filters select {
+  min-height: 2.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.75rem;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+.list-filters button {
+  min-height: 2.75rem;
+  cursor: pointer;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  background: var(--ink);
+  color: white;
+  font: inherit;
+  font-weight: 700;
+}
+.list-filters .list-filters-clear {
+  align-self: center;
+  font-weight: 700;
+}
+.list-count {
+  margin: 0 0 1rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.list-rows {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.list-rows li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+}
+.list-rows li:last-child {
+  border-bottom: 0;
+}
+.list-row-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.list-row-head a {
+  font-weight: 750;
+  text-decoration: none;
+}
+.list-row-head a:hover,
+.list-row-head a:focus-visible {
+  text-decoration: underline;
+}
+.list-row-preview {
+  margin: 0;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.list-row-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.9rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.awaiting-badge {
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  background: #fdf0e2;
+  color: #8a4b00;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+.unread-badge {
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  background: #e8eefc;
+  color: #1d4ed8;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+.sla-pill {
+  border-radius: 999px;
+  padding: 0.15rem 0.55rem;
+  background: #e7f5ee;
+  color: #0e604b;
+  font-size: 0.75rem;
+  font-weight: 800;
+}
+.sla-pill--due-soon {
+  background: #fdf0e2;
+  color: #8a4b00;
+}
+.sla-pill--breached {
+  background: #fde8e8;
+  color: #9b1c1c;
+}
+.sla-pill--paused,
+.sla-pill--none {
+  background: #e9edf1;
+  color: var(--muted);
+}
+
+/* --- i18n increment 1: RTL, touch targets, focus (migrated surfaces) --- */
+
+/* Arabic letterforms must never be letter-spaced or uppercased: spacing
+   breaks letter joining. Applies to every heading/eyebrow style above. */
+[dir='rtl'] .eyebrow,
+[dir='rtl'] .landing h1,
+[dir='rtl'] .state-panel h1,
+[dir='rtl'] .customers-header h1,
+[dir='rtl'] .customer-profile-header h1,
+[dir='rtl'] .customer-table th {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[dir='rtl'] .landing h1,
+[dir='rtl'] .customers-header h1,
+[dir='rtl'] .customer-profile-header h1 {
+  line-height: 1.25;
+}
+
+/* Primary actions and row/pagination links are real touch targets (>=44px). */
+.surface-link,
+.action,
+.customer-pagination a,
+.list-filters .list-filters-clear {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.list-rows form button {
+  min-height: 2.75rem;
+  border: 1px solid #7c8794;
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  background: #e9edf1;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+}
+
+/* Visible focus for links that had none (pagination, clear, row actions). */
+a:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Input boundaries need 3:1 against the surface; the divider token is
+   decorative only, so form controls get the stronger border. */
+.list-filters input,
+.list-filters select,
+.customer-form input,
+.customer-form select,
+.customer-form textarea,
+.customer-search input {
+  border-color: #7c8794;
+}
+
+/* Headers wrap instead of overflowing on narrow screens, both directions. */
+.customers-header,
+.customer-profile-header {
+  flex-wrap: wrap;
+}
+
+.list-row-head a {
+  overflow-wrap: anywhere;
 }

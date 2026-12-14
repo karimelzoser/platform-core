@@ -1,4 +1,4 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import {
   STATE_COOKIE,
   VERIFIER_COOKIE,
@@ -8,7 +8,18 @@ import {
   secureCookie,
 } from '../oidc';
 
-export function GET() {
+export function GET(request: NextRequest) {
+  // Prefetching /auth/login must never mint OIDC state: each prefetch would
+  // overwrite the state/verifier cookies and break the real sign-in callback
+  // with "Authentication state could not be verified."
+  if (
+    request.headers.get('next-router-prefetch') === '1' ||
+    request.headers.get('sec-purpose')?.includes('prefetch') ||
+    request.headers.get('purpose') === 'prefetch' ||
+    request.nextUrl.searchParams.has('_rsc')
+  ) {
+    return new NextResponse(null, { status: 204 });
+  }
   if (process.env.APP_ENV === 'development') {
     return NextResponse.redirect(
       new URL('/preview-login', process.env.APP_PUBLIC_URL ?? 'http://localhost:3000'),

@@ -10,12 +10,14 @@ import {
   secureCookie,
 } from '../oidc';
 
+const RETRY_COOKIE = 'platform_auth_retry';
+
 export async function GET(request: NextRequest) {
   let runtime;
   try {
     runtime = oidcRuntime();
   } catch {
-    return new NextResponse('Production identity is not configured.', { status: 503 });
+    return new NextResponse('Sign-in is not available right now.', { status: 503 });
   }
 
   const state = request.nextUrl.searchParams.get('state');
@@ -24,9 +26,24 @@ export async function GET(request: NextRequest) {
   const expectedState = request.cookies.get(STATE_COOKIE)?.value;
   const verifier = request.cookies.get(VERIFIER_COOKIE)?.value;
 
-  if (error) return failure(runtime.publicOrigin, `Identity provider error: ${error}`);
+  if (error) return failure(runtime.publicOrigin, 'provider');
   if (!state || !expectedState || state !== expectedState || !code || !verifier) {
-    return failure(runtime.publicOrigin, 'Authentication state could not be verified.');
+    // State cookie was overwritten (prefetch/double-click/two tabs) or lost.
+    // Self-heal once: restart login; the Keycloak SSO session re-authenticates
+    // silently and the fresh state matches. Capped by a short-lived cookie so
+    // a genuinely broken cookie jar cannot loop.
+    if (!request.cookies.get(RETRY_COOKIE)?.value) {
+      const retry = NextResponse.redirect(new URL('/auth/login', runtime.publicOrigin), 303);
+      retry.cookies.set(RETRY_COOKIE, '1', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: secureCookie(runtime),
+        path: '/auth',
+        maxAge: 120,
+      });
+      return retry;
+    }
+    return failure(runtime.publicOrigin, 'state');
   }
 
   try {
@@ -57,13 +74,14 @@ export async function GET(request: NextRequest) {
     clearTransientCookies(response);
     return response;
   } catch {
-    return failure(runtime.publicOrigin, 'Authentication token exchange failed.');
+    return failure(runtime.publicOrigin, 'exchange');
   }
 }
 
-function failure(origin: URL, message: string) {
+// The code is translated on the home page; never echo provider text.
+function failure(origin: URL, code: 'provider' | 'state' | 'exchange') {
   const target = new URL('/', origin);
-  target.searchParams.set('auth_error', message);
+  target.searchParams.set('auth_error', code);
   const response = NextResponse.redirect(target, 303);
   clearTransientCookies(response);
   return response;
@@ -72,4 +90,5 @@ function failure(origin: URL, message: string) {
 function clearTransientCookies(response: NextResponse): void {
   response.cookies.set(STATE_COOKIE, '', { path: '/auth', maxAge: 0 });
   response.cookies.set(VERIFIER_COOKIE, '', { path: '/auth', maxAge: 0 });
+  response.cookies.set(RETRY_COOKIE, '', { path: '/auth', maxAge: 0 });
 }

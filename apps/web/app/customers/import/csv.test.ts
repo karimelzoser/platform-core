@@ -39,6 +39,6 @@ void test('rejects unterminated quoted CSV fields before any import request is m
     parseCustomerImportCsv(
       'display_name,first_name,last_name,company_name,email,phone\n"Ada,Ada,,,,\n',
     ),
-    { error: 'CSV contains an unterminated quoted field.' },
+    { errorKey: 'customerImport.error.unterminated' },
   );
 });

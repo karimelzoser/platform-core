@@ -42,7 +42,7 @@ const customerPermissions = [
 const contextA = context(tenantA, actorA, customerPermissions, 'a');
 const contextB = context(tenantB, actorB, customerPermissions, 'b');
 const approverContext: TenantRequestContext = {
-  ...context(tenantA, approverA, ['policy.approvals.decide'], 'a-approver'),
+  ...context(tenantA, approverA, ['policy.approvals.decide', 'crm.customers.merge'], 'a-approver'),
   subject: 'crm-lifecycle-approver',
 };
 

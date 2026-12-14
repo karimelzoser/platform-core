@@ -1,40 +1,43 @@
 'use client';
 
 import { useActionState } from 'react';
+import { useTranslations } from '../i18n/client';
+import { enumLabel } from '../i18n/enums';
 import { createTicket, type TicketActionState } from './actions';
 
 const initialState: TicketActionState = {};
 
 export function CreateTicketForm() {
+  const { locale, t } = useTranslations();
   const [state, action] = useActionState(createTicket, initialState);
   return (
     <section className="customer-card customer-card-wide" aria-labelledby="create-ticket-heading">
-      <h2 id="create-ticket-heading">Create ticket</h2>
+      <h2 id="create-ticket-heading">{t('tickets.createTitle')}</h2>
       <form action={action} className="customer-form">
         <label>
-          Title
+          {t('tickets.titleField')}
           <input maxLength={500} name="title" required />
         </label>
         <label>
-          Priority
+          {t('common.priority')}
           <select defaultValue="NORMAL" name="priority">
-            <option value="LOW">LOW</option>
-            <option value="NORMAL">NORMAL</option>
-            <option value="HIGH">HIGH</option>
-            <option value="URGENT">URGENT</option>
+            <option value="LOW">{enumLabel(locale, 'priority', 'LOW')}</option>
+            <option value="NORMAL">{enumLabel(locale, 'priority', 'NORMAL')}</option>
+            <option value="HIGH">{enumLabel(locale, 'priority', 'HIGH')}</option>
+            <option value="URGENT">{enumLabel(locale, 'priority', 'URGENT')}</option>
           </select>
         </label>
         <label>
-          Customer ID (optional)
+          {t('tickets.customerIdOptional')}
           <input name="customerId" />
         </label>
         <label>
-          Conversation ID (optional)
+          {t('tickets.conversationIdOptional')}
           <input name="conversationId" />
         </label>
-        <p className="muted">Links must belong to this organization.</p>
+        <p className="muted">{t('tickets.linksNote')}</p>
         <button className="action" type="submit">
-          Create ticket
+          {t('tickets.createTitle')}
         </button>
         {state.error ? (
           <p className="form-error" role="alert">
@@ -43,7 +46,7 @@ export function CreateTicketForm() {
         ) : null}
         {state.completed ? (
           <p className="merge-success" role="status">
-            Ticket created. Refresh the list to view it.
+            {t('tickets.created')}
           </p>
         ) : null}
       </form>

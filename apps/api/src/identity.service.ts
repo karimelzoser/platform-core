@@ -16,13 +16,13 @@ import type {
   IdentitySubjectContext,
 } from './authenticated-context.service.js';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const localeSchema = z
   .string()
   .trim()
   .regex(/^[a-z]{2}(-[A-Z]{2})?$/u);
 const timezoneSchema = z.string().trim().min(1).max(100);
-const emailSchema = z.string().trim().toLowerCase().email().max(320);
+const emailSchema = z.string().trim().toLowerCase().pipe(z.email().max(320));
 const roleCodeSchema = z
   .string()
   .trim()
@@ -117,6 +117,43 @@ export class IdentityInvariantError extends Error {
   public constructor(message: string) {
     super(message);
     this.name = 'IdentityInvariantError';
+  }
+}
+
+/**
+ * Privilege-escalation guard: nobody may grant a permission they do not
+ * hold themselves — not by creating/widening a role, assigning roles to a
+ * member, or inviting a new member with those roles. Without this, an
+ * actor with only organization.roles.manage could widen a role they hold
+ * to every permission, and an actor with members.manage + roles.manage
+ * could assign themselves the owner role. Owners hold the full catalog,
+ * so legitimate owner administration is unaffected. The check runs inside
+ * the command transaction against the actor's permissions at execution
+ * time (after approval), not at request time.
+ */
+export function assertPermissionsGrantable(
+  actorPermissions: readonly string[],
+  grantedPermissions: readonly string[],
+): void {
+  const held = new Set(actorPermissions);
+  const missing = [...new Set(grantedPermissions)].filter((permission) => !held.has(permission));
+  if (missing.length > 0) {
+    throw new IdentityInvariantError(
+      `You cannot grant permissions you do not hold yourself: ${missing.sort().join(', ')}`,
+    );
+  }
+}
+
+/** Last-owner guard decision, separated for unit testing. */
+export function assertNotLastOwnerRemoval(input: {
+  targetIsActiveOwner: boolean;
+  activeOwnerCount: number;
+  retainsOwnerRole: boolean;
+}): void {
+  if (input.targetIsActiveOwner && !input.retainsOwnerRole && input.activeOwnerCount <= 1) {
+    throw new IdentityInvariantError(
+      'The last active owner cannot be removed, suspended, or stripped of the owner role',
+    );
   }
 }
 
@@ -523,6 +560,7 @@ export class IdentityService {
         permission: 'organization.members.invite',
         risk: 'HIGH',
         resource: () => ({ type: 'identity.organization_invitation', id: invitationId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'identity.organization.invitation_created',
           data: () => ({
@@ -541,14 +579,22 @@ export class IdentityService {
               and status = 'PENDING' and expires_at <= now()
           `.execute(transaction);
 
-          const roles = await sql<{ id: string }>`
-            select id from identity.roles
-            where tenant_id = ${context.tenantId}::uuid
-              and id = any(${validated.roleIds}::uuid[])
+          const roles = await sql<{ id: string; permission_code: string | null }>`
+            select role.id, role_permission.permission_code
+            from identity.roles role
+            left join identity.role_permissions role_permission
+              on role_permission.tenant_id = role.tenant_id
+             and role_permission.role_id = role.id
+            where role.tenant_id = ${context.tenantId}::uuid
+              and role.id = any(${validated.roleIds}::uuid[])
           `.execute(transaction);
-          if (roles.rows.length !== new Set(validated.roleIds).size) {
+          if (new Set(roles.rows.map((row) => row.id)).size !== new Set(validated.roleIds).size) {
             throw new IdentityInvariantError('One or more invitation roles are invalid');
           }
+          assertPermissionsGrantable(
+            context.permissions,
+            roles.rows.flatMap((row) => (row.permission_code ? [row.permission_code] : [])),
+          );
 
           await sql`
             insert into identity.organization_invitations (
@@ -610,6 +656,89 @@ export class IdentityService {
     );
   }
 
+  /**
+   * Resend = re-issue the same invitation with a fresh expiry (Admin
+   * Control Center, workstream 16). HIGH like invitation creation: it
+   * parks for second-person approval. Only PENDING/EXPIRED invitations
+   * can be resent; REVOKED/ACCEPTED are final. The platform sends no
+   * invitation email itself today (acceptance is bound to the verified
+   * Keycloak email), so resending extends validity — it does not claim
+   * a message was delivered.
+   */
+  public async resendInvitation(
+    context: TenantRequestContext,
+    idempotencyKey: string,
+    invitationId: string,
+    expiresInHours = 168,
+    approvalId?: string,
+  ): Promise<CommandResult<Record<string, unknown>>> {
+    const id = uuidSchema.parse(invitationId);
+    const hours = z
+      .number()
+      .int()
+      .min(1)
+      .max(24 * 30)
+      .parse(expiresInHours);
+    const expiresAt = new Date(Date.now() + hours * 60 * 60 * 1000);
+    return this.commands.execute(
+      {
+        action: 'identity.organization.invitation.resend',
+        permission: 'organization.members.invite',
+        risk: 'HIGH',
+        resource: () => ({ type: 'identity.organization_invitation', id }),
+        event: {
+          type: 'identity.organization.invitation_resent',
+          data: () => ({ invitationId: id, expiresAt: expiresAt.toISOString() }),
+          dedupeKey: () => `identity:invitation:resent:${idempotencyKey}`,
+        },
+        audit: {
+          afterState: () => ({
+            invitationId: id,
+            status: 'PENDING',
+            expiresAt: expiresAt.toISOString(),
+          }),
+        },
+        execute: async (transaction) => {
+          // One pending invitation per email (unique index): resending an
+          // expired invite must not collide with a newer pending one.
+          const clash = await sql<{ exists: boolean }>`
+            select exists(
+              select 1 from identity.organization_invitations target
+              join identity.organization_invitations other
+                on other.tenant_id = target.tenant_id
+               and lower(other.email) = lower(target.email)
+               and other.id <> target.id
+               and other.status = 'PENDING'
+              where target.tenant_id = ${context.tenantId}::uuid
+                and target.id = ${id}::uuid
+            ) as exists
+          `.execute(transaction);
+          if (clash.rows[0]?.exists)
+            throw new IdentityInvariantError(
+              'A newer pending invitation already exists for this email',
+            );
+          const updated = await sql<{ id: string; email: string }>`
+            update identity.organization_invitations
+            set status = 'PENDING', expires_at = ${expiresAt.toISOString()}::timestamptz,
+                revoked_at = null, updated_at = now()
+            where tenant_id = ${context.tenantId}::uuid
+              and id = ${id}::uuid and status in ('PENDING', 'EXPIRED')
+            returning id, email
+          `.execute(transaction);
+          if (!updated.rows[0])
+            throw new IdentityInvariantError('Only a pending or expired invitation can be resent');
+          return {
+            invitationId: id,
+            email: updated.rows[0].email,
+            status: 'PENDING',
+            expiresAt: expiresAt.toISOString(),
+          };
+        },
+      },
+      { context, input: { invitationId: id, expiresInHours: hours }, idempotencyKey, approvalId },
+    );
+  }
+
   public async setMemberStatus(
     context: AuthenticatedTenantContext,
     idempotencyKey: string,
@@ -632,6 +761,43 @@ export class IdentityService {
           dedupeKey: () => `identity:member:status:${idempotencyKey}`,
         },
         execute: async (transaction) => {
+          if (validated.status !== 'ACTIVE') {
+            const owners = await sql<{ target_is_owner: boolean; active_owners: number }>`
+              select
+                exists(
+                  select 1 from identity.memberships membership
+                  join identity.membership_roles membership_role
+                    on membership_role.tenant_id = membership.tenant_id
+                   and membership_role.membership_id = membership.id
+                  join identity.roles role
+                    on role.tenant_id = membership_role.tenant_id
+                   and role.id = membership_role.role_id
+                   and role.is_system = true and role.code = 'owner'
+                  where membership.tenant_id = ${context.tenantId}::uuid
+                    and membership.id = ${validated.membershipId}::uuid
+                    and membership.status = 'ACTIVE'
+                ) as target_is_owner,
+                (
+                  select count(distinct membership.id)::int
+                  from identity.memberships membership
+                  join identity.membership_roles membership_role
+                    on membership_role.tenant_id = membership.tenant_id
+                   and membership_role.membership_id = membership.id
+                  join identity.roles role
+                    on role.tenant_id = membership_role.tenant_id
+                   and role.id = membership_role.role_id
+                   and role.is_system = true and role.code = 'owner'
+                  where membership.tenant_id = ${context.tenantId}::uuid
+                    and membership.status = 'ACTIVE'
+                ) as active_owners
+            `.execute(transaction);
+            const ownerRow = owners.rows[0];
+            assertNotLastOwnerRemoval({
+              targetIsActiveOwner: ownerRow?.target_is_owner ?? false,
+              activeOwnerCount: ownerRow?.active_owners ?? 0,
+              retainsOwnerRole: false,
+            });
+          }
           const updated = await sql<{ user_id: string; status: string }>`
             update identity.memberships
             set status = ${validated.status},
@@ -662,6 +828,9 @@ export class IdentityService {
     approvalId?: string,
   ): Promise<CommandResult<Record<string, unknown>>> {
     const validated = memberRolesSchema.parse(input);
+    if (validated.membershipId === context.membershipId) {
+      throw new IdentityInvariantError('A member cannot change their own roles');
+    }
     const uniqueRoleIds = [...new Set(validated.roleIds)];
     return this.commands.execute(
       {
@@ -685,13 +854,64 @@ export class IdentityService {
           `.execute(transaction);
           if (!member.rows[0]?.exists) throw new IdentityInvariantError('Membership was not found');
 
-          const roles = await sql<{ id: string }>`
-            select id from identity.roles
-            where tenant_id = ${context.tenantId}::uuid
-              and id = any(${uniqueRoleIds}::uuid[])
+          const roles = await sql<{
+            id: string;
+            code: string;
+            is_system: boolean;
+            permission_code: string | null;
+          }>`
+            select role.id, role.code, role.is_system, role_permission.permission_code
+            from identity.roles role
+            left join identity.role_permissions role_permission
+              on role_permission.tenant_id = role.tenant_id
+             and role_permission.role_id = role.id
+            where role.tenant_id = ${context.tenantId}::uuid
+              and role.id = any(${uniqueRoleIds}::uuid[])
           `.execute(transaction);
-          if (roles.rows.length !== uniqueRoleIds.length) {
+          if (new Set(roles.rows.map((row) => row.id)).size !== uniqueRoleIds.length) {
             throw new IdentityInvariantError('One or more roles are invalid');
+          }
+          assertPermissionsGrantable(
+            context.permissions,
+            roles.rows.flatMap((row) => (row.permission_code ? [row.permission_code] : [])),
+          );
+          const retainsOwnerRole = roles.rows.some((row) => row.is_system && row.code === 'owner');
+          if (!retainsOwnerRole) {
+            const owners = await sql<{ target_is_owner: boolean; active_owners: number }>`
+              select
+                exists(
+                  select 1 from identity.memberships membership
+                  join identity.membership_roles membership_role
+                    on membership_role.tenant_id = membership.tenant_id
+                   and membership_role.membership_id = membership.id
+                  join identity.roles role
+                    on role.tenant_id = membership_role.tenant_id
+                   and role.id = membership_role.role_id
+                   and role.is_system = true and role.code = 'owner'
+                  where membership.tenant_id = ${context.tenantId}::uuid
+                    and membership.id = ${validated.membershipId}::uuid
+                    and membership.status = 'ACTIVE'
+                ) as target_is_owner,
+                (
+                  select count(distinct membership.id)::int
+                  from identity.memberships membership
+                  join identity.membership_roles membership_role
+                    on membership_role.tenant_id = membership.tenant_id
+                   and membership_role.membership_id = membership.id
+                  join identity.roles role
+                    on role.tenant_id = membership_role.tenant_id
+                   and role.id = membership_role.role_id
+                   and role.is_system = true and role.code = 'owner'
+                  where membership.tenant_id = ${context.tenantId}::uuid
+                    and membership.status = 'ACTIVE'
+                ) as active_owners
+            `.execute(transaction);
+            const ownerRow = owners.rows[0];
+            assertNotLastOwnerRemoval({
+              targetIsActiveOwner: ownerRow?.target_is_owner ?? false,
+              activeOwnerCount: ownerRow?.active_owners ?? 0,
+              retainsOwnerRole,
+            });
           }
 
           await sql`
@@ -841,6 +1061,8 @@ export class IdentityService {
       permission: 'organization.roles.manage',
       risk: 'HIGH' as const,
       resource: () => ({ type: 'identity.role', id: roleId }),
+      // Create mints the role id per attempt; update targets an existing role.
+      resourceIdentity: create ? ('generated' as const) : ('target' as const),
       event: {
         type: create ? 'identity.organization.role_created' : 'identity.organization.role_updated',
         data: () => ({
@@ -854,6 +1076,7 @@ export class IdentityService {
         transaction: Parameters<Parameters<CommandExecutor['execute']>[0]['execute']>[0],
       ) => {
         const permissionCodes = [...new Set(validated.permissionCodes)];
+        assertPermissionsGrantable(context.permissions, permissionCodes);
         if (permissionCodes.length > 0) {
           const permissions = await sql<{ code: string }>`
             select code from identity.permissions

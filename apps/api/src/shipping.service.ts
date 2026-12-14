@@ -12,8 +12,8 @@ import {
 } from '@platform/database';
 import { z } from 'zod';
 
-const uuidSchema = z.string().uuid();
-const metadataSchema = z.record(z.unknown()).default({});
+const uuidSchema = z.guid();
+const metadataSchema = z.record(z.string(), z.unknown()).default({});
 const countryCodeSchema = z
   .string()
   .trim()
@@ -78,7 +78,7 @@ const createShipmentSchema = z
     destination: destinationSchema,
     declaredValueMinor: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
     declaredValueCurrency: currencySchema.optional(),
-    estimatedDeliveryAt: z.string().datetime().optional(),
+    estimatedDeliveryAt: z.iso.datetime().optional(),
     metadata: metadataSchema,
     lines: z
       .array(
@@ -89,7 +89,11 @@ const createShipmentSchema = z
       )
       .min(1)
       .max(500),
-    packages: z.array(packageSchema).min(1).max(50).default([{}]),
+    packages: z
+      .array(packageSchema)
+      .min(1)
+      .max(50)
+      .default([{ metadata: {} }]),
   })
   .superRefine((input, context) => {
     if (
@@ -97,14 +101,14 @@ const createShipmentSchema = z
       Boolean(input.declaredValueCurrency === undefined)
     ) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['declaredValueMinor'],
         message: 'declaredValueMinor and declaredValueCurrency must be provided together',
       });
     }
     if (input.carrierServiceId && !input.carrierAccountId) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['carrierAccountId'],
         message: 'carrierAccountId is required when carrierServiceId is provided',
       });
@@ -147,7 +151,7 @@ const recordTrackingEventSchema = z.object({
   description: z.string().trim().min(1).max(4_000).optional(),
   locationName: z.string().trim().min(1).max(500).optional(),
   countryCode: countryCodeSchema.optional(),
-  occurredAt: z.string().datetime(),
+  occurredAt: z.iso.datetime(),
   sourceType: z.enum(['USER', 'SYSTEM', 'SERVICE', 'INTEGRATION']).default('INTEGRATION'),
   externalEventId: z.string().trim().min(1).max(500).optional(),
   dedupeKey: z.string().trim().min(1).max(300),
@@ -183,7 +187,7 @@ const openRescueCaseSchema = z.object({
   priority: rescuePrioritySchema.default('MEDIUM'),
   assignedActorId: uuidSchema.optional(),
   summary: z.string().trim().min(1).max(1_000),
-  dueAt: z.string().datetime().optional(),
+  dueAt: z.iso.datetime().optional(),
   metadata: metadataSchema,
 });
 export type OpenRescueCaseInput = z.input<typeof openRescueCaseSchema>;
@@ -195,7 +199,7 @@ const updateRescueCaseSchema = z.object({
   priority: rescuePrioritySchema.optional(),
   assignedActorId: uuidSchema.nullable().optional(),
   summary: z.string().trim().min(1).max(1_000).optional(),
-  dueAt: z.string().datetime().nullable().optional(),
+  dueAt: z.iso.datetime().nullable().optional(),
 });
 export type UpdateRescueCaseInput = z.input<typeof updateRescueCaseSchema>;
 
@@ -212,27 +216,27 @@ const queueProviderActionSchema = z
     shipmentId: uuidSchema,
     operation: providerOperationSchema,
     reason: z.string().trim().min(1).max(4_000).optional(),
-    scheduledAt: z.string().datetime().optional(),
+    scheduledAt: z.iso.datetime().optional(),
     destination: destinationSchema.optional(),
   })
   .superRefine((input, context) => {
     if (input.operation === 'CANCEL_SHIPMENT' && !input.reason) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['reason'],
         message: 'reason is required',
       });
     }
     if (input.operation === 'RESCHEDULE_DELIVERY' && !input.scheduledAt) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['scheduledAt'],
         message: 'scheduledAt is required',
       });
     }
     if (input.operation === 'UPDATE_DELIVERY_ADDRESS' && !input.destination) {
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['destination'],
         message: 'destination is required',
       });
@@ -299,6 +303,7 @@ export class ShippingService {
           type: 'shipping.carrier_account',
           id: carrierAccountId,
         }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.carrier_account.created',
           data: () => ({
@@ -448,6 +453,7 @@ export class ShippingService {
         permission: 'shipping.shipments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'shipping.shipment', id: shipmentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.shipment.created',
           data: () => ({
@@ -1095,14 +1101,82 @@ export class ShippingService {
           await this.prepareProviderAction(transaction, context.tenantId, shipment, validated);
 
           const actionType = `shipping.shipment.${validated.operation.toLowerCase()}`;
+          // Enrich the typed action with the canonical shipment data a
+          // carrier adapter needs (destination, service, packages,
+          // declared value, existing provider reference) so label/rate
+          // calls do not depend on adapter-side lookups.
+          const detail = await sql<{
+            destination: Record<string, unknown>;
+            declared_value_minor: string | number | null;
+            declared_value_currency: string | null;
+            service_code: string | null;
+            external_shipment_id: string | null;
+          }>`
+            select shipment.destination, shipment.declared_value_minor,
+                   shipment.declared_value_currency, service.service_code,
+                   reference.external_id as external_shipment_id
+            from shipping.shipments as shipment
+            left join shipping.carrier_services as service
+              on service.tenant_id = shipment.tenant_id
+             and service.carrier_account_id = shipment.carrier_account_id
+             and service.id = shipment.carrier_service_id
+            left join shipping.provider_references as reference
+              on reference.tenant_id = shipment.tenant_id
+             and reference.carrier_account_id = shipment.carrier_account_id
+             and reference.entity_type = 'SHIPMENT'
+             and reference.canonical_id = shipment.id
+             and reference.state = 'ACTIVE'
+            where shipment.tenant_id = ${context.tenantId}::uuid
+              and shipment.id = ${validated.shipmentId}::uuid
+          `.execute(transaction);
+          const packages = await sql<{
+            weight_grams: number | null;
+            length_mm: number | null;
+            width_mm: number | null;
+            height_mm: number | null;
+          }>`
+            select weight_grams, length_mm, width_mm, height_mm
+            from shipping.packages
+            where tenant_id = ${context.tenantId}::uuid
+              and shipment_id = ${validated.shipmentId}::uuid
+              and weight_grams is not null and weight_grams > 0
+            order by created_at
+            limit 50
+          `.execute(transaction);
+          const shipmentDetail = detail.rows[0];
           const providerInput = {
             canonicalShipmentId: validated.shipmentId,
             canonicalOrderId: shipment.order_id,
             fulfillmentId: shipment.fulfillment_id,
             trackingNumber: shipment.tracking_number,
+            ...(shipmentDetail?.external_shipment_id
+              ? { externalShipmentId: shipmentDetail.external_shipment_id }
+              : {}),
+            ...(shipmentDetail?.service_code ? { serviceCode: shipmentDetail.service_code } : {}),
+            ...(shipmentDetail?.destination && Object.keys(shipmentDetail.destination).length > 0
+              ? { destination: validated.destination ?? shipmentDetail.destination }
+              : validated.destination
+                ? { destination: validated.destination }
+                : {}),
+            ...(packages.rows.length > 0
+              ? {
+                  packages: packages.rows.map((pkg) => ({
+                    weightGrams: pkg.weight_grams,
+                    ...(pkg.length_mm ? { lengthMm: pkg.length_mm } : {}),
+                    ...(pkg.width_mm ? { widthMm: pkg.width_mm } : {}),
+                    ...(pkg.height_mm ? { heightMm: pkg.height_mm } : {}),
+                  })),
+                }
+              : {}),
+            ...(shipmentDetail?.declared_value_minor !== null &&
+            shipmentDetail?.declared_value_minor !== undefined
+              ? { declaredValueMinor: Number(shipmentDetail.declared_value_minor) }
+              : {}),
+            ...(shipmentDetail?.declared_value_currency
+              ? { currency: shipmentDetail.declared_value_currency }
+              : {}),
             ...(validated.reason ? { reason: validated.reason } : {}),
             ...(validated.scheduledAt ? { scheduledAt: validated.scheduledAt } : {}),
-            ...(validated.destination ? { destination: validated.destination } : {}),
           };
 
           await sql`

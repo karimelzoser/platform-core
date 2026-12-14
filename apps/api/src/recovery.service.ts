@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   CommandExecutor,
+  derivedIdempotencyKey,
   type CommandResult,
   type TenantRequestContext,
 } from '@platform/command-execution';
@@ -14,7 +15,7 @@ import { z } from 'zod';
 import { MessagingService } from './messaging.service.js';
 import { RecoveryLifecycleCommands, recoveryWorkflowId } from '@platform/recovery';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const channelSchema = z.enum(['EMAIL', 'WHATSAPP', 'MESSENGER', 'INSTAGRAM']);
 const policyInputSchema = z.object({
   storeId: uuidSchema,
@@ -62,6 +63,31 @@ export class RecoveryInvariantError extends Error {
     super(message);
     this.name = 'RecoveryInvariantError';
   }
+}
+
+/**
+ * Per-attempt messaging/link idempotency keys derive from the reserved
+ * attempt identity only, never from the caller-supplied dispatch key. A
+ * retry with a fresh caller key therefore replays the same Messaging
+ * command and link for that attempt instead of sending a second message,
+ * mirroring the campaign recipient keys.
+ */
+export function recoveryAttemptMessageKey(attemptId: string): string {
+  return `recovery:attempt:${attemptId}:message`;
+}
+
+export function recoveryAttemptLinkKey(attemptId: string): string {
+  return `recovery:attempt:${attemptId}:link`;
+}
+
+/**
+ * Reserve stays caller-scoped (bounded via hashing) so that a same-key
+ * retry replays its own reservation, while a fresh-key retry executes the
+ * reserve command and returns the still-RESERVED attempt for the same
+ * opportunity/conversation/body instead of creating a duplicate attempt.
+ */
+export function recoveryAttemptReserveKey(opportunityId: string, callerKey: string): string {
+  return derivedIdempotencyKey(`recovery:opportunity:${opportunityId}:attempt:reserve`, callerKey);
 }
 
 interface OpportunityRow {
@@ -584,19 +610,25 @@ export class RecoveryService {
     input: RecoveryAttemptInput,
   ): Promise<{ attemptId: string; messageId: string; status: 'QUEUED' }> {
     const validated = attemptInputSchema.parse(input);
-    const reserved = await this.reserveAttempt(context, `${idempotencyKey}:reserve`, validated);
+    const reserved = await this.reserveAttempt(
+      context,
+      recoveryAttemptReserveKey(validated.opportunityId, idempotencyKey),
+      validated,
+    );
     // A timeout does not prove Messaging rolled back. Keep the reservation
     // retryable and replay the same canonical message command before linking;
     // never turn an ambiguous post-commit failure into a terminal failed send.
+    // Message/link keys derive from the attempt identity, so this holds even
+    // when the retry carries a fresh caller key.
     const message = await this.messaging.send(
       context,
-      `${idempotencyKey}:message`,
+      recoveryAttemptMessageKey(reserved.result.attemptId),
       reserved.result.conversationId,
       reserved.result.body,
     );
     const linked = await this.linkAttemptMessage(
       context,
-      `${idempotencyKey}:link`,
+      recoveryAttemptLinkKey(reserved.result.attemptId),
       reserved.result.attemptId,
       message.result.messageId,
     );
@@ -770,7 +802,7 @@ export class RecoveryService {
         event: {
           type: 'recovery.attempt.reserved',
           data: (_input, result) => ({ attemptId: result.attemptId }),
-          dedupeKey: () => `recovery:attempt:reserve:${idempotencyKey.trim()}`,
+          dedupeKey: (_input, result) => `recovery:attempt:reserved:${result.attemptId}`,
         },
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {
@@ -789,25 +821,6 @@ export class RecoveryService {
           const policy = await this.policyById(transaction, opportunity.policy_id);
           if (!policy.channels.includes(validated.channel))
             throw new RecoveryInvariantError('Recovery channel is not enabled by policy');
-          const attempts = await sql<{
-            count: string;
-            max_sequence: number;
-            last_attempt_at: Date | null;
-          }>`select count(*) filter (where status not in ('CANCELLED','SUPPRESSED'))::text as count,
-              coalesce(max(sequence), 0) as max_sequence,
-              max(coalesce(sent_at, queued_at, scheduled_at))
-                filter (where status not in ('CANCELLED','SUPPRESSED')) as last_attempt_at
-            from recovery.attempts where opportunity_id = ${opportunity.id}::uuid
-            `.execute(transaction);
-          const attemptCount = Number(attempts.rows[0]?.count ?? '0');
-          if (attemptCount >= policy.max_attempts)
-            throw new RecoveryInvariantError('Recovery attempt limit has been reached');
-          const lastAttemptAt = attempts.rows[0]?.last_attempt_at;
-          if (
-            lastAttemptAt &&
-            now.getTime() < lastAttemptAt.getTime() + policy.cooldown_minutes * 60 * 1000
-          )
-            throw new RecoveryInvariantError('Recovery attempt cooldown is still active');
           const preference = await sql<{
             status: string;
             suppressed_until: Date | null;
@@ -843,6 +856,48 @@ export class RecoveryService {
             if (!offer.rows[0])
               throw new RecoveryInvariantError('Active recovery offer was not found');
           }
+          // A fresh-key retry after an ambiguous failure (message committed,
+          // link or response lost) must complete the attempt that is already
+          // RESERVED for this exact conversation/channel/body/offer instead
+          // of creating a second attempt that would send a duplicate message.
+          // Consent, conversation and offer were re-validated above; the
+          // attempt-count/cooldown budget below only gates new attempts.
+          const existingReserved = await sql<{ id: string; body_snapshot: string }>`
+            select id, body_snapshot from recovery.attempts
+            where opportunity_id = ${opportunity.id}::uuid
+              and status = 'RESERVED' and message_id is null
+              and conversation_id = ${validated.conversationId}::uuid
+              and channel = ${validated.channel}
+              and body_snapshot = ${validated.body}
+              and offer_id is not distinct from ${validated.offerId ?? null}::uuid
+            order by sequence desc limit 1 for update
+          `.execute(transaction);
+          if (existingReserved.rows[0]) {
+            return {
+              attemptId: existingReserved.rows[0].id,
+              conversationId: validated.conversationId,
+              body: existingReserved.rows[0].body_snapshot,
+            };
+          }
+          const attempts = await sql<{
+            count: string;
+            max_sequence: number;
+            last_attempt_at: Date | null;
+          }>`select count(*) filter (where status not in ('CANCELLED','SUPPRESSED'))::text as count,
+              coalesce(max(sequence), 0) as max_sequence,
+              max(coalesce(sent_at, queued_at, scheduled_at))
+                filter (where status not in ('CANCELLED','SUPPRESSED')) as last_attempt_at
+            from recovery.attempts where opportunity_id = ${opportunity.id}::uuid
+            `.execute(transaction);
+          const attemptCount = Number(attempts.rows[0]?.count ?? '0');
+          if (attemptCount >= policy.max_attempts)
+            throw new RecoveryInvariantError('Recovery attempt limit has been reached');
+          const lastAttemptAt = attempts.rows[0]?.last_attempt_at;
+          if (
+            lastAttemptAt &&
+            now.getTime() < lastAttemptAt.getTime() + policy.cooldown_minutes * 60 * 1000
+          )
+            throw new RecoveryInvariantError('Recovery attempt cooldown is still active');
           const sequence = (attempts.rows[0]?.max_sequence ?? 0) + 1;
           await sql`insert into recovery.attempts (
               id, tenant_id, store_id, opportunity_id, sequence, channel, status,
@@ -890,7 +945,7 @@ export class RecoveryService {
         event: {
           type: 'recovery.attempt.queued',
           data: (_input, result) => result,
-          dedupeKey: () => `recovery:attempt:queued:${idempotencyKey.trim()}`,
+          dedupeKey: (_input, result) => `recovery:attempt:queued:${result.attemptId}`,
         },
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {

@@ -10,10 +10,10 @@ import { z } from 'zod';
 
 type DatabaseTransaction = Transaction<Record<string, never>>;
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const currencySchema = z.string().regex(/^[A-Z]{3}$/u);
 const moneyMinorSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-const optionalMetadataSchema = z.record(z.unknown()).default({});
+const optionalMetadataSchema = z.record(z.string(), z.unknown()).default({});
 
 export const commerceProviderEntityTypeSchema = z.enum([
   'STORE',
@@ -113,7 +113,7 @@ const createOrderSchema = z.object({
   currency: currencySchema,
   source: z.string().trim().min(1).max(100).default('platform'),
   shippingMinor: moneyMinorSchema.default(0),
-  placedAt: z.string().datetime().optional(),
+  placedAt: z.iso.datetime().optional(),
   metadata: optionalMetadataSchema,
   lines: z.array(createOrderLineSchema).min(1).max(500),
   discounts: z.array(createOrderDiscountSchema).max(100).default([]),
@@ -137,7 +137,7 @@ const recordPaymentSchema = z.object({
   amountMinor: moneyMinorSchema,
   currency: currencySchema,
   paymentMethodType: z.string().trim().min(1).max(200).optional(),
-  processedAt: z.string().datetime().optional(),
+  processedAt: z.iso.datetime().optional(),
   metadata: optionalMetadataSchema,
 });
 export type RecordPaymentInput = z.input<typeof recordPaymentSchema>;
@@ -149,7 +149,7 @@ const createFulfillmentSchema = z
     status: z
       .enum(['PENDING', 'IN_PROGRESS', 'FULFILLED', 'CANCELLED', 'FAILED'])
       .default('PENDING'),
-    fulfilledAt: z.string().datetime().optional(),
+    fulfilledAt: z.iso.datetime().optional(),
     metadata: optionalMetadataSchema,
     lines: z
       .array(
@@ -164,7 +164,7 @@ const createFulfillmentSchema = z
   .superRefine((input, context) => {
     if (input.status === 'FULFILLED' && !input.fulfilledAt)
       context.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         path: ['fulfilledAt'],
         message: 'fulfilledAt is required when status is FULFILLED',
       });
@@ -284,6 +284,7 @@ export class CommerceService {
         permission: 'commerce.stores.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.store', id: storeId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.store.created',
           data: () => ({ storeId, defaultCurrency: validated.defaultCurrency }),
@@ -321,6 +322,7 @@ export class CommerceService {
         permission: 'commerce.products.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.product', id: productId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.product.created',
           data: () => ({ productId, storeId: validated.storeId, variantCount: variants.length }),
@@ -482,6 +484,7 @@ export class CommerceService {
         permission: 'commerce.orders.create',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.order', id: orderId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.order.created',
           data: () => ({
@@ -583,6 +586,7 @@ export class CommerceService {
         permission: 'commerce.payments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.payment', id: paymentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.payment.recorded',
           data: () => ({
@@ -659,6 +663,7 @@ export class CommerceService {
         permission: 'commerce.fulfillments.record',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.fulfillment', id: fulfillmentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.fulfillment.created',
           data: () => ({
@@ -721,6 +726,7 @@ export class CommerceService {
         permission: 'integrations.sync.execute',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.provider_mapping', id: mappingId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.provider_mapping.updated',
           data: () => ({

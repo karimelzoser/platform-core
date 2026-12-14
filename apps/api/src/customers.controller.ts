@@ -15,7 +15,7 @@ import {
   Query,
   UnauthorizedException,
 } from '@nestjs/common';
-import { CommandExecutionError } from '@platform/command-execution';
+import { ApprovalRequiredError, CommandExecutionError } from '@platform/command-execution';
 import {
   type BulkTagAssignmentInput,
   type CustomerImportInput,
@@ -31,6 +31,7 @@ import {
   type SuppressCustomerChannelInput,
 } from '@platform/crm';
 import { AuthenticatedContextService } from './authenticated-context.service.js';
+import { parseEnumFilter, parsePagination, parseSearch, parseUuidFilter } from './list-query.js';
 
 @Controller('v1/customers')
 export class CustomersController {
@@ -45,17 +46,20 @@ export class CustomersController {
     @Headers('x-tenant-id') tenantId: string | undefined,
     @Headers('x-correlation-id') correlationId: string | undefined,
     @Query('search') search: string | undefined,
+    @Query('status') status: string | undefined,
+    @Query('tagId') tagId: string | undefined,
+    @Query('segmentId') segmentId: string | undefined,
     @Query('limit') limit: string | undefined,
     @Query('offset') offset: string | undefined,
   ) {
     const context = await this.context(authorization, tenantId, correlationId);
     this.assertReadPermission(context.permissions);
-    const parsedLimit = parseOptionalNumber(limit);
-    const parsedOffset = parseOptionalNumber(offset);
     return this.customers.list(context, {
-      ...(search ? { search } : {}),
-      ...(parsedLimit === undefined ? {} : { limit: parsedLimit }),
-      ...(parsedOffset === undefined ? {} : { offset: parsedOffset }),
+      search: parseSearch(search),
+      status: parseEnumFilter(status, ['ACTIVE', 'BLOCKED', 'ARCHIVED'], 'status'),
+      tagId: parseUuidFilter(tagId, 'tagId'),
+      segmentId: parseUuidFilter(segmentId, 'segmentId'),
+      ...parsePagination(limit, offset),
     });
   }
 
@@ -390,6 +394,7 @@ export class CustomersController {
   }
 
   private rethrowCommandError(error: unknown): void {
+    if (error instanceof ApprovalRequiredError) throw error;
     if (!(error instanceof CommandExecutionError)) return;
     if (error.code === 'authorization_denied') throw new ForbiddenException(error.message);
     throw new ConflictException(error.message);
@@ -468,13 +473,4 @@ function parseSuppressionBody(body: Buffer, customerId: string): SuppressCustome
     channel: record.channel,
     reason: record.reason,
   } as SuppressCustomerChannelInput;
-}
-
-function parseOptionalNumber(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 0) {
-    throw new BadRequestException('Pagination must be a non-negative integer');
-  }
-  return parsed;
 }

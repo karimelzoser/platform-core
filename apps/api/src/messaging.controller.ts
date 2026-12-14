@@ -5,12 +5,20 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  NotFoundException,
   Param,
   Post,
+  Query,
   UnauthorizedException,
 } from '@nestjs/common';
 import { outboundAttachmentSchema } from '@platform/media';
 import { AuthenticatedContextService } from './authenticated-context.service.js';
+import {
+  parseAssigneeFilter,
+  parseEnumFilter,
+  parsePagination,
+  parseSearch,
+} from './list-query.js';
 import { MessagingService } from './messaging.service.js';
 
 @Controller('v1/conversations')
@@ -25,9 +33,27 @@ export class MessagingController {
     @Headers('authorization') authorization: string | undefined,
     @Headers('x-tenant-id') tenantId: string | undefined,
     @Headers('x-correlation-id') correlationId: string | undefined,
+    @Query('search') search: string | undefined,
+    @Query('status') status: string | undefined,
+    @Query('channel') channel: string | undefined,
+    @Query('assigneeId') assigneeId: string | undefined,
+    @Query('readState') readState: string | undefined,
+    @Query('limit') limit: string | undefined,
+    @Query('offset') offset: string | undefined,
   ) {
     const context = await this.context(authorization, tenantId, correlationId);
-    return this.messaging.listConversations(context);
+    return this.messaging.listConversations(context, {
+      search: parseSearch(search),
+      status: parseEnumFilter(status, ['OPEN', 'PENDING', 'CLOSED'], 'status'),
+      channel: parseEnumFilter(
+        channel,
+        ['EMAIL', 'WHATSAPP', 'INSTAGRAM', 'MESSENGER', 'WEB_CHAT', 'API'],
+        'channel',
+      ),
+      assigneeId: parseAssigneeFilter(assigneeId),
+      readState: parseEnumFilter(readState, ['READ', 'UNREAD'], 'readState'),
+      ...parsePagination(limit, offset, 50),
+    });
   }
 
   @Get('assignees')
@@ -96,6 +122,40 @@ export class MessagingController {
   ) {
     const context = await this.context(authorization, tenantId, correlationId);
     return this.messaging.messages(context, conversationId);
+  }
+
+  @Get(':conversationId/read-state')
+  public async readState(
+    @Param('conversationId') conversationId: string,
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-tenant-id') tenantId: string | undefined,
+    @Headers('x-correlation-id') correlationId: string | undefined,
+  ) {
+    const context = await this.context(authorization, tenantId, correlationId);
+    const state = await this.messaging.getReadState(context, conversationId);
+    if (!state) throw new NotFoundException('Conversation not found');
+    return state;
+  }
+
+  /**
+   * Mark the current user's own read state. The body carries no user id:
+   * the actor from the authenticated context is the only row that can
+   * change. Inbox read permission (enforced in context()) is sufficient.
+   */
+  @Post(':conversationId/read-state')
+  public async setReadState(
+    @Param('conversationId') conversationId: string,
+    @Body() body: unknown,
+    @Headers('authorization') authorization: string | undefined,
+    @Headers('x-tenant-id') tenantId: string | undefined,
+    @Headers('x-correlation-id') correlationId: string | undefined,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+  ) {
+    const parsed = this.parseJsonBody(body);
+    if (parsed.state !== 'READ' && parsed.state !== 'UNREAD')
+      throw new BadRequestException('state must be READ or UNREAD');
+    const context = await this.context(authorization, tenantId, correlationId);
+    return this.messaging.setReadState(context, idempotencyKey ?? '', conversationId, parsed.state);
   }
 
   @Post(':conversationId/handover')

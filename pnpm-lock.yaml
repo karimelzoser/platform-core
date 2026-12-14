@@ -5,7 +5,8 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  fastify: 5.12.5
+  cross-spawn: 7.1.1
+  fastify: 5.12.9
   postcss: 8.5.29
   yaml: 2.8.3
 
@@ -63,8 +64,8 @@ importers:
         specifier: 19.0.2
         version: 19.0.2(@types/react@19.0.2)
       next:
-        specifier: 15.5.27
-        version: 15.5.27(@playwright/test@1.57.0)(@types/node@22.10.2)(react-dom@19.0.6(react@19.0.6))(react@19.0.6)
+        specifier: 15.5.29
+        version: 15.5.29(@playwright/test@1.57.0)(@types/node@22.10.2)(react-dom@19.0.6(react@19.0.6))(react@19.0.6)
       react:
         specifier: 19.0.6
         version: 19.0.6
@@ -87,12 +88,27 @@ importers:
       '@nestjs/platform-fastify':
         specifier: 11.2.7
         version: 11.2.7(@nestjs/common@11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7(@nestjs/common@11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2))
+      '@platform/ai-tools':
+        specifier: workspace:*
+        version: link:../../packages/ai-tools
+      '@platform/analytics':
+        specifier: workspace:*
+        version: link:../../packages/analytics
       '@platform/auth':
         specifier: workspace:*
         version: link:../../packages/auth
       '@platform/authorization':
         specifier: workspace:*
         version: link:../../packages/authorization
+      '@platform/automation':
+        specifier: workspace:*
+        version: link:../../packages/automation
+      '@platform/billing':
+        specifier: workspace:*
+        version: link:../../packages/billing
+      '@platform/campaigns':
+        specifier: workspace:*
+        version: link:../../packages/campaigns
       '@platform/command-execution':
         specifier: workspace:*
         version: link:../../packages/command-execution
@@ -108,24 +124,39 @@ importers:
       '@platform/crm':
         specifier: workspace:*
         version: link:../../packages/crm
+      '@platform/custom-data':
+        specifier: workspace:*
+        version: link:../../packages/custom-data
       '@platform/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@platform/developer':
+        specifier: workspace:*
+        version: link:../../packages/developer
+      '@platform/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
+      '@platform/knowledge':
+        specifier: workspace:*
+        version: link:../../packages/knowledge
       '@platform/media':
         specifier: workspace:*
         version: link:../../packages/media
+      '@platform/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@platform/recovery':
         specifier: workspace:*
         version: link:../../packages/recovery
       fastify:
-        specifier: 5.12.5
-        version: 5.12.5
+        specifier: 5.12.9
+        version: 5.12.9
       pino:
         specifier: 9.6.0
         version: 9.6.0
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
 
   apps/web:
     dependencies:
@@ -136,8 +167,8 @@ importers:
         specifier: 19.0.2
         version: 19.0.2(@types/react@19.0.2)
       next:
-        specifier: 15.5.27
-        version: 15.5.27(@playwright/test@1.57.0)(@types/node@22.10.2)(react-dom@19.0.6(react@19.0.6))(react@19.0.6)
+        specifier: 15.5.29
+        version: 15.5.29(@playwright/test@1.57.0)(@types/node@22.10.2)(react-dom@19.0.6(react@19.0.6))(react@19.0.6)
       react:
         specifier: 19.0.6
         version: 19.0.6
@@ -157,9 +188,18 @@ importers:
 
   apps/worker:
     dependencies:
+      '@platform/ai-tools':
+        specifier: workspace:*
+        version: link:../../packages/ai-tools
       '@platform/authorization':
         specifier: workspace:*
         version: link:../../packages/authorization
+      '@platform/automation':
+        specifier: workspace:*
+        version: link:../../packages/automation
+      '@platform/campaigns':
+        specifier: workspace:*
+        version: link:../../packages/campaigns
       '@platform/command-execution':
         specifier: workspace:*
         version: link:../../packages/command-execution
@@ -172,18 +212,30 @@ importers:
       '@platform/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@platform/developer':
+        specifier: workspace:*
+        version: link:../../packages/developer
+      '@platform/governance':
+        specifier: workspace:*
+        version: link:../../packages/governance
+      '@platform/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
       '@platform/recovery':
         specifier: workspace:*
         version: link:../../packages/recovery
+      '@temporalio/activity':
+        specifier: 1.28.0
+        version: 1.28.0(long@5.3.2)(protobufjs@8.8.0)
       '@temporalio/client':
-        specifier: 1.24.0
-        version: 1.24.0
+        specifier: 1.28.0
+        version: 1.28.0(long@5.3.2)(protobufjs@8.8.0)
       '@temporalio/worker':
-        specifier: 1.24.0
-        version: 1.24.0
+        specifier: 1.28.0
+        version: 1.28.0(long@5.3.2)(protobufjs@8.8.0)
       '@temporalio/workflow':
-        specifier: 1.24.0
-        version: 1.24.0
+        specifier: 1.28.0
+        version: 1.28.0(long@5.3.2)(protobufjs@8.8.0)
       nats:
         specifier: 2.29.2
         version: 2.29.2
@@ -191,8 +243,16 @@ importers:
         specifier: 9.6.0
         version: 9.6.0
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/ai-tools:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/analytics: {}
 
   packages/auth:
     dependencies:
@@ -200,8 +260,8 @@ importers:
         specifier: 5.9.6
         version: 5.9.6
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/authorization:
     dependencies:
@@ -209,8 +269,28 @@ importers:
         specifier: workspace:*
         version: link:../contracts
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/automation:
+    dependencies:
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/billing: {}
+
+  packages/campaigns:
+    dependencies:
+      '@platform/command-execution':
+        specifier: workspace:*
+        version: link:../command-execution
+      '@platform/database':
+        specifier: workspace:*
+        version: link:../database
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/command-execution:
     dependencies:
@@ -239,8 +319,8 @@ importers:
         specifier: 0.28.17
         version: 0.28.17
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/connectors:
     dependencies:
@@ -251,14 +331,14 @@ importers:
         specifier: workspace:*
         version: link:../media
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/contracts:
     dependencies:
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/crm:
     dependencies:
@@ -272,8 +352,10 @@ importers:
         specifier: 0.28.17
         version: 0.28.17
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/custom-data: {}
 
   packages/database:
     dependencies:
@@ -288,11 +370,26 @@ importers:
         specifier: 8.11.10
         version: 8.11.10
 
+  packages/developer: {}
+
+  packages/governance: {}
+
+  packages/knowledge: {}
+
   packages/media:
     dependencies:
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
+
+  packages/observability:
+    dependencies:
+      '@platform/command-execution':
+        specifier: workspace:*
+        version: link:../command-execution
+      '@platform/contracts':
+        specifier: workspace:*
+        version: link:../contracts
 
   packages/recovery:
     dependencies:
@@ -303,8 +400,8 @@ importers:
         specifier: workspace:*
         version: link:../database
       zod:
-        specifier: 3.24.1
-        version: 3.24.1
+        specifier: 4.6.7
+        version: 4.6.7
 
   tests:
     dependencies:
@@ -336,11 +433,11 @@ importers:
         specifier: workspace:*
         version: link:../packages/recovery
       '@temporalio/client':
-        specifier: 1.24.0
-        version: 1.24.0
+        specifier: 1.28.0
+        version: 1.28.0(long@5.3.2)(protobufjs@8.8.0)
       '@temporalio/worker':
-        specifier: 1.24.0
-        version: 1.24.0
+        specifier: 1.28.0
+        version: 1.28.0(long@5.3.2)(protobufjs@8.8.0)
     devDependencies:
       '@types/node':
         specifier: 22.10.2
@@ -1288,83 +1385,83 @@ packages:
       '@fastify/view':
         optional: true
 
-  '@next/env@15.5.27':
+  '@next/env@15.5.29':
     resolution:
       {
-        integrity: sha512-WC5hvVqiuFOcRyz6gKPeJkiVvSMf3scNeAV49CdWtVqxmUlzh8UKR6YHt9yiNkh8LngtzqSlVz07/Ma3ZAzchA==,
+        integrity: sha512-9SrTiTsgORa+KfhlXXAGC1eSs847E+d2MQTPUX+n7R5XA8g/B6ZitfL6GoYHNMLwG3Hzs1wjDH0/ME5WrGMqBQ==,
       }
 
-  '@next/swc-darwin-arm64@15.5.27':
+  '@next/swc-darwin-arm64@15.5.29':
     resolution:
       {
-        integrity: sha512-fBA9QurmK4+uj4wNhmRTuO5zMVRaBHCvp6H93zTG/5i6Yi6TewbvbesXB8YQNj8T99Cwrow87hHiFV6wL/hyMA==,
+        integrity: sha512-vozRDuM23T0faRR0O3oN1eRqjEqUue4Eljhkb9f7urQgzmyzve7j3atzTv3Z1AnjQ9IeVY0X3aS1/an56TOiTg==,
       }
     engines: { node: '>= 10' }
     cpu: [arm64]
     os: [darwin]
 
-  '@next/swc-darwin-x64@15.5.27':
+  '@next/swc-darwin-x64@15.5.29':
     resolution:
       {
-        integrity: sha512-FGZwJwry8qZNHxD/nfwrCwCHHrqx6epqItkkxbYcBQEQ2uw5S43bY83fQB5zbAsZE7TELMjoYkbhsQ4oKM7wwg==,
+        integrity: sha512-FzrcEzMZVcp/SqFXCW5SXyPil10bB9l5wpTBapEs9ZMqke3W+hyC5mNAdAa1divn+4SZ7LD5BtK67XvK7SucWQ==,
       }
     engines: { node: '>= 10' }
     cpu: [x64]
     os: [darwin]
 
-  '@next/swc-linux-arm64-gnu@15.5.27':
+  '@next/swc-linux-arm64-gnu@15.5.29':
     resolution:
       {
-        integrity: sha512-GQulAaJYNF1RYuatlsw9/uzbKz4if2V7Ic9nVO+P0ljYPm4yBRTFIl6g5YkKTw40lMLbpy9edLoH44g3jSHMYA==,
+        integrity: sha512-FWbWE5P313Yy5062vgY9UspNz/t6Ve/s35X9v6YU7ilsbhqKGabPBPIWcMEPhyomeRdwfv19NAITkU2FFIhGwA==,
       }
     engines: { node: '>= 10' }
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@next/swc-linux-arm64-musl@15.5.27':
+  '@next/swc-linux-arm64-musl@15.5.29':
     resolution:
       {
-        integrity: sha512-URFFsUmu8Pi0/1qdnUI7tx7keZw1Mt5zHfrIX1RfDG9Nih8DYxK54WZsDJUX2ZTlii1jgotL7qcbwKnSAES6xQ==,
+        integrity: sha512-xjTHrVisb9GeDSNFOwJI+4UJrKdwlpjz95q8sEvQh46yUp3+JikNcf26pode/HlHktSdJwcHx3iVMCjfPcnU+A==,
       }
     engines: { node: '>= 10' }
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@next/swc-linux-x64-gnu@15.5.27':
+  '@next/swc-linux-x64-gnu@15.5.29':
     resolution:
       {
-        integrity: sha512-aJp74z7uvU5jQhyH7lyk+4qSRcTdKbKT9NQE3jiO9kWYkoHZjKi0zzHDbCoZ+v2sJDEiJ/z58R0UlWMGWNF3HA==,
+        integrity: sha512-5WqW7kHscT02wyF8TlbYv9+zx3KhnQeZwk+FkTCr1r7TuvMrqqOZ3RDkdDKl3O0M0Er3VuQEzoEIrj8VX5fjaw==,
       }
     engines: { node: '>= 10' }
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@next/swc-linux-x64-musl@15.5.27':
+  '@next/swc-linux-x64-musl@15.5.29':
     resolution:
       {
-        integrity: sha512-ILl2bQ8MbpvyMpY8AXljb3BXs0MJSC8HXZ6QV5AWpVS7ZELqNPtrHvhUk+SNarvjvICXX8bCS287TCi+gUFVYg==,
+        integrity: sha512-I0QJ1Be9vtdq5FABhNcSbkELllA91WnhG+m4BjJHCn1bXAIL8AuDABIKIJ7Bz84T/sIkZP6TvOEWJcKckrX3yQ==,
       }
     engines: { node: '>= 10' }
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@next/swc-win32-arm64-msvc@15.5.27':
+  '@next/swc-win32-arm64-msvc@15.5.29':
     resolution:
       {
-        integrity: sha512-1MB9Rh5y8TOPN2x7naNTJNkCZQav9c70AI7EBYXxsEewwOffC4DjjwBwKf20NBvcA+u+5jDv7nVmHxunlP2d7Q==,
+        integrity: sha512-q4fQFWtR7nH7ZDhU8RIvwNW0S/nHImaZkoOSw7rOXFgoP51HTesm8/8P/w3ACjc9GxqytXj0LZZesykK3arFBw==,
       }
     engines: { node: '>= 10' }
     cpu: [arm64]
     os: [win32]
 
-  '@next/swc-win32-x64-msvc@15.5.27':
+  '@next/swc-win32-x64-msvc@15.5.29':
     resolution:
       {
-        integrity: sha512-XtYgpGOswgnyBWXzOEG6q9RhvnSw0CEZ0MbWqCsl5PISgt9EzvJvNW5mU5n1PsphX/lnamzxjgQXH2GUJL8nqg==,
+        integrity: sha512-putWQ+CTEJunAPIPDPfb06Kc4emhYpdM5FoCDHSkC/ym7Dy2xOBMPgBjBbRkw2Hp5/550ACYxCmUtV4k4ui3Iw==,
       }
     engines: { node: '>= 10' }
     cpu: [x64]
@@ -1494,6 +1591,7 @@ packages:
     engines: { node: '>=10' }
     cpu: [arm64]
     os: [linux]
+    libc: [glibc]
 
   '@swc/core-linux-arm64-musl@1.16.13':
     resolution:
@@ -1503,6 +1601,7 @@ packages:
     engines: { node: '>=10' }
     cpu: [arm64]
     os: [linux]
+    libc: [musl]
 
   '@swc/core-linux-ppc64-gnu@1.16.13':
     resolution:
@@ -1512,6 +1611,7 @@ packages:
     engines: { node: '>=10' }
     cpu: [ppc64]
     os: [linux]
+    libc: [glibc]
 
   '@swc/core-linux-s390x-gnu@1.16.13':
     resolution:
@@ -1521,6 +1621,7 @@ packages:
     engines: { node: '>=10' }
     cpu: [s390x]
     os: [linux]
+    libc: [glibc]
 
   '@swc/core-linux-x64-gnu@1.16.13':
     resolution:
@@ -1530,6 +1631,7 @@ packages:
     engines: { node: '>=10' }
     cpu: [x64]
     os: [linux]
+    libc: [glibc]
 
   '@swc/core-linux-x64-musl@1.16.13':
     resolution:
@@ -1539,6 +1641,7 @@ packages:
     engines: { node: '>=10' }
     cpu: [x64]
     os: [linux]
+    libc: [musl]
 
   '@swc/core-win32-arm64-msvc@1.16.13':
     resolution:
@@ -1597,61 +1700,82 @@ packages:
         integrity: sha512-V6Mnml8v09QALx6K0elJ7o9K/MkVDtW3t6L+7Ou/JcWtb3xwId2AH4FeOceySd2JaO87IMw4+6vSZxLm34LPbw==,
       }
 
-  '@temporalio/activity@1.24.0':
+  '@temporalio/activity@1.28.0':
     resolution:
       {
-        integrity: sha512-eBBho/r9XHe2KczYGzmaSp6e9+6c9ta/GGOBldIBr00D/cV34kJ76iAY3Ue1pQTaP7YaX3phMuOz07uUg/IKyA==,
+        integrity: sha512-WQ9QQSrJ2PDK0+QOHh8sCyZBb8weHR37E3W5h2l9YiVPhx3TI3SoRsr/4WG36PjHwlyIelaDk5VMYyFlmSZx1A==,
+      }
+    engines: { node: '>= 20.3.0' }
+    peerDependencies:
+      long: ^5.3.2
+      protobufjs: ^8.7.1
+
+  '@temporalio/client@1.28.0':
+    resolution:
+      {
+        integrity: sha512-ba91tY05eaVa8boQ0qU4CRLQ/P1Q0fSVy2NKwte0vLiWs581ddK88+fnCSc/SJY5dWXrBgdEm9JK/cipXOncYA==,
+      }
+    engines: { node: '>= 20.3.0' }
+    peerDependencies:
+      long: ^5.3.2
+      protobufjs: ^8.7.1
+
+  '@temporalio/common@1.28.0':
+    resolution:
+      {
+        integrity: sha512-y9sKrENqPrx8zcSJvemvytK3A0toa8KmpqCjO2wleuIITw72k/pLBk/vw2UmWAynt+NtmD67pnOdhSKWt5qq8A==,
+      }
+    engines: { node: '>= 20.3.0' }
+    peerDependencies:
+      long: ^5.3.2
+      protobufjs: ^8.7.1
+
+  '@temporalio/core-bridge@1.28.0':
+    resolution:
+      {
+        integrity: sha512-CJFgv8+Z82I4859E2ZsrwOorzVi+6LrSRu3fWi0ocsgS4GKVdh3M14pI8AhkOMD1+ftE+8UZtqvK81riWwi0jw==,
+      }
+    engines: { node: '>= 20.3.0' }
+    peerDependencies:
+      long: ^5.3.2
+      protobufjs: ^8.7.1
+
+  '@temporalio/nexus@1.28.0':
+    resolution:
+      {
+        integrity: sha512-gq2xzrv5ToqeFGttokyd/IVKpqiHSyXaC+tjdQzssoEuAEDABuyOAteo6LixIe/sJkmPbpGS7SPnU9kXh0Mxng==,
+      }
+    engines: { node: '>= 20.3.0' }
+    peerDependencies:
+      long: ^5.3.2
+      protobufjs: ^8.7.1
+
+  '@temporalio/proto@1.28.0':
+    resolution:
+      {
+        integrity: sha512-zdVRQRLcRkKritPRm7HdfYhWzGbwzqokX+i9SMhJBXJ2gqt7A7WNKwtNL1yJkH3iwcDJkqIf5dmK9hsQtaAr2A==,
       }
     engines: { node: '>= 20.3.0' }
 
-  '@temporalio/client@1.24.0':
+  '@temporalio/worker@1.28.0':
     resolution:
       {
-        integrity: sha512-/GGg6ZYl+pN/bQEvq414CyjDvyM+MM1WsMzi/7SCYb3UlivVXx9nOmH/6BGx8OfYFayp11fkmfSh6rt7vW/ePQ==,
+        integrity: sha512-Aqi3qE9mkDcqzBtlf+KzNTxQsjcv0CMwG4Isub/SVd4COsEAHtlsmBXai/2KgYS1TvuydshzYP17gKN0MF1SjA==,
       }
     engines: { node: '>= 20.3.0' }
+    peerDependencies:
+      long: ^5.3.2
+      protobufjs: ^8.7.1
 
-  '@temporalio/common@1.24.0':
+  '@temporalio/workflow@1.28.0':
     resolution:
       {
-        integrity: sha512-jXp77fXwynBcVNc/CaGMT33TVYnhcN26S959HDv7Q71oc0rN6d8RHWR5z0nRCDAu5CQwZQRRhVK0TRdyAiEg7Q==,
+        integrity: sha512-W/L5JGjaGB5HyuOtTJ8X4wsTmZEZh95DCwUD6iylE3kZfPsKJd5Th3L7onsHoZWHIh9SaRHkyfBM/plJX8LxQA==,
       }
     engines: { node: '>= 20.3.0' }
-
-  '@temporalio/core-bridge@1.24.0':
-    resolution:
-      {
-        integrity: sha512-6kzPB8RsHcPU6HDNUSDBFC0JG2UFrV3ThmPmJkeEafKh2DFrKARM8IzxgKeE5MzvdIXYmONFM0UmHg+TZ0/qrQ==,
-      }
-    engines: { node: '>= 20.3.0' }
-
-  '@temporalio/nexus@1.24.0':
-    resolution:
-      {
-        integrity: sha512-SQOQia98KFowgpgH6Cn+7rcpWVEjmJbV5FlqQVQoDH82Q7yl5gT81GO9vN7YRYj5RE2P+DVzEsCc8ohT7Hy57g==,
-      }
-    engines: { node: '>= 20.3.0' }
-
-  '@temporalio/proto@1.24.0':
-    resolution:
-      {
-        integrity: sha512-vhlhB9GpoyJx+78r3lDahHywpdri6LKx7kt7djLIw6XzHyb8FQTIi4lX8DSJBqKp3+HVfL1CLwiqO26KFRzg/g==,
-      }
-    engines: { node: '>= 20.3.0' }
-
-  '@temporalio/worker@1.24.0':
-    resolution:
-      {
-        integrity: sha512-Lq79WAHOQFuCFJe1ZJcwcs/u8ZPhHyoTpnWZq1gr6mnB9IRMImAYrJFXY/MY/VdXVltTpy+7T6u/V+P327J+gQ==,
-      }
-    engines: { node: '>= 20.3.0' }
-
-  '@temporalio/workflow@1.24.0':
-    resolution:
-      {
-        integrity: sha512-pIA9nxkDCCbBnNuMSffQ44HWHYe3zXFfrDpDLwzh/FUSx8uLbsBM8jwf5oUMf+5eV/qVW9PknZhOu9IFO4XnPA==,
-      }
-    engines: { node: '>= 20.3.0' }
+    peerDependencies:
+      long: ^5.3.2
+      protobufjs: ^8.7.1
 
   '@tokenizer/inflate@0.4.1':
     resolution:
@@ -1877,13 +2001,6 @@ packages:
         integrity: sha512-NuHqBY1PB/D8xU6s/thBgOAiAP7HOYDQ32+BFZILJ8ivkUkAHQnWfn6WhL79Owj1qmUnoN/YPhktdIoucipkAQ==,
       }
 
-  abort-controller@3.0.0:
-    resolution:
-      {
-        integrity: sha512-h8lQ8tacZYnR3vNQTgibj+tODHI5/+l06Au2Pcriv/Gmet0eaj4TwWH41sO9wnHDiQsEj19q0drzdWdeAHtweg==,
-      }
-    engines: { node: '>=6.5' }
-
   abstract-logging@2.0.1:
     resolution:
       {
@@ -2045,12 +2162,6 @@ packages:
       }
     engines: { node: '>=6' }
 
-  caniuse-lite@1.0.30001812:
-    resolution:
-      {
-        integrity: sha512-qN+QNNBr93TCmFrmte0bBCjSDMuRvt78VlHT99qIGPszm4QsqCX8lnyWUFkHi8B7ZBAPq8SH+UqyXNy/odMdng==,
-      }
-
   caniuse-lite@1.0.30001815:
     resolution:
       {
@@ -2150,10 +2261,10 @@ packages:
       }
     engines: { node: '>=18' }
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.1:
     resolution:
       {
-        integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==,
+        integrity: sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==,
       }
     engines: { node: '>= 8' }
 
@@ -2341,13 +2452,6 @@ packages:
       }
     engines: { node: '>=0.10.0' }
 
-  event-target-shim@5.0.1:
-    resolution:
-      {
-        integrity: sha512-i/2XbnSz/uxRCU6+NdVJgKWDTM427+MqYbkQzD321DuCQJUqOuJKIA0IM2+W2xtYHdKOmZ4dR6fExsd4SXL+WQ==,
-      }
-    engines: { node: '>=6' }
-
   eventemitter3@5.0.4:
     resolution:
       {
@@ -2448,10 +2552,10 @@ packages:
         integrity: sha512-4wW4RxSmvPXLrh5mgQEiu43qU3bw44N2ss4FTkTkQIbprUhE+/s43QX0j/ttcztdWK7PEkHqVthdc5GdEGDvjA==,
       }
 
-  fastify@5.12.5:
+  fastify@5.12.9:
     resolution:
       {
-        integrity: sha512-OB2k1dlxs5/NAABqeKV2FUHkSD2BbENsCak8yULVcymn3fHIPDVa9TI3SDnJSWYSllZmSYuZXy2gTnsT+Sut1A==,
+        integrity: sha512-xyRcl5HTE58OhsiIVJv6spliW8tS8dRkBTrty6C39fFzFE2yx3hh1GFlEajmBTMzI9GPaPRw5M2p6iKy4c9PZg==,
       }
 
   fastq@1.20.3:
@@ -2480,6 +2584,13 @@ packages:
         integrity: sha512-YsGpe3WHLK8ZYi4tWDg2Jy3ebRz2rXowDxnld4bkQB00cc/1Zw9AWnC0i9ztDJitivtQvaI9KaLyKrc+hBW0yg==,
       }
     engines: { node: '>=8' }
+
+  find-my-way@9.10.2:
+    resolution:
+      {
+        integrity: sha512-gbLMuTm2FV5QiRh/eM0uhL4nyOvbSqqa2K3mASAtkIqxvY8ZmoLOCLMd2syLWT/SyhrvOR7GPxOKj/kcV6o8bg==,
+      }
+    engines: { node: '>=20' }
 
   find-my-way@9.7.0:
     resolution:
@@ -3000,12 +3111,12 @@ packages:
         integrity: sha512-6FlzubTLZG3J2a/NVCAleEhjzq5oxgHyaCU9yYXvcLsvoVaHJq/s5xXI6/XXP6tz7R9xAOtHnSO/tXtF3WRTlA==,
       }
 
-  ms@3.0.0-canary.1:
+  ms@3.0.0-canary.202508261828:
     resolution:
       {
-        integrity: sha512-kh8ARjh8rMN7Du2igDRO9QJnqCb2xYTJxyQYK7vJJS4TvLLmsbyhiKpSW+t+y26gyOyMd0riphX0GeWKU3ky5g==,
+        integrity: sha512-NotsCoUCIUkojWCzQff4ttdCfIPoA1UGZsyQbi7KmqkNRfKCrvga8JJi2PknHymHOuor0cJSn/ylj52Cbt2IrQ==,
       }
-    engines: { node: '>=12.13' }
+    engines: { node: '>=18' }
 
   nanoid@3.3.19:
     resolution:
@@ -3029,10 +3140,10 @@ packages:
         integrity: sha512-OWND8ei3VtNC9h7V60qff3SVobHr996CTwgxubgyQYEpg290h9J0buyECNNJexkFm5sOajh5G116RYA1c8ZMSw==,
       }
 
-  next@15.5.27:
+  next@15.5.29:
     resolution:
       {
-        integrity: sha512-F82CrlPZ8GRxBH9RIIoR3qU1t5RT3dv1K8moe8SjlDEquiFipvEI13R1Om90TaUOEwShkWCMlg8+gvTNzfMhvg==,
+        integrity: sha512-93AMszTCdi9Az7fD5VzcWy46SHCdQF45+i53K0LpDc4dDXCwB9P1SxP1wBYZKW6dF3HJnz41jyEni1vmgCluiw==,
       }
     engines: { node: ^18.18.0 || ^19.8.0 || >= 20.0.0 }
     hasBin: true
@@ -3066,6 +3177,7 @@ packages:
         integrity: sha512-tB/a0shZL5UZWSwsoeyqfTszONTt4k2YS0tuQioMOD180+MbombYVgzDUYHlx+gejYK6rgf08n/2Df99WY0Sxg==,
       }
     engines: { node: '>=10.0.0' }
+    deprecated: 'Package moved. Use @nats-io/nkeys instead: https://www.npmjs.com/package/@nats-io/nkeys'
 
   node-releases@2.0.58:
     resolution:
@@ -4052,10 +4164,10 @@ packages:
       }
     engines: { node: '>=10' }
 
-  zod@3.24.1:
+  zod@4.6.7:
     resolution:
       {
-        integrity: sha512-muH7gBL9sI1nciMZV67X5fTKKBLtwpZ5VBp1vsOQzj1MhrBZ4wlVCm3gedKZWLp0Oyel8sIGfeiz54Su+OVT+A==,
+        integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==,
       }
 
 snapshots:
@@ -4548,36 +4660,36 @@ snapshots:
       '@nestjs/common': 11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2)
       '@nestjs/core': 11.2.7(@nestjs/common@11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2)
       fast-querystring: 1.1.2
-      fastify: 5.12.5
+      fastify: 5.12.9
       find-my-way: 9.7.0
       light-my-request: 6.6.0
       path-to-regexp: 8.4.2
       tslib: 2.8.1
 
-  '@next/env@15.5.27': {}
+  '@next/env@15.5.29': {}
 
-  '@next/swc-darwin-arm64@15.5.27':
+  '@next/swc-darwin-arm64@15.5.29':
     optional: true
 
-  '@next/swc-darwin-x64@15.5.27':
+  '@next/swc-darwin-x64@15.5.29':
     optional: true
 
-  '@next/swc-linux-arm64-gnu@15.5.27':
+  '@next/swc-linux-arm64-gnu@15.5.29':
     optional: true
 
-  '@next/swc-linux-arm64-musl@15.5.27':
+  '@next/swc-linux-arm64-musl@15.5.29':
     optional: true
 
-  '@next/swc-linux-x64-gnu@15.5.27':
+  '@next/swc-linux-x64-gnu@15.5.29':
     optional: true
 
-  '@next/swc-linux-x64-musl@15.5.27':
+  '@next/swc-linux-x64-musl@15.5.29':
     optional: true
 
-  '@next/swc-win32-arm64-msvc@15.5.27':
+  '@next/swc-win32-arm64-msvc@15.5.29':
     optional: true
 
-  '@next/swc-win32-x64-msvc@15.5.27':
+  '@next/swc-win32-x64-msvc@15.5.29':
     optional: true
 
   '@nodelib/fs.scandir@2.1.5':
@@ -4682,59 +4794,65 @@ snapshots:
     dependencies:
       '@swc/counter': 0.1.3
 
-  '@temporalio/activity@1.24.0':
+  '@temporalio/activity@1.28.0(long@5.3.2)(protobufjs@8.8.0)':
     dependencies:
-      '@temporalio/client': 1.24.0
-      '@temporalio/common': 1.24.0
+      '@temporalio/client': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/common': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      long: 5.3.2
+      protobufjs: 8.8.0
 
-  '@temporalio/client@1.24.0':
+  '@temporalio/client@1.28.0(long@5.3.2)(protobufjs@8.8.0)':
     dependencies:
       '@grpc/grpc-js': 1.14.5
-      '@temporalio/common': 1.24.0
-      '@temporalio/proto': 1.24.0
-      abort-controller: 3.0.0
+      '@temporalio/common': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/proto': 1.28.0
       long: 5.3.2
       nexus-rpc: 0.0.3
+      protobufjs: 8.8.0
       uuid: 11.1.1
 
-  '@temporalio/common@1.24.0':
+  '@temporalio/common@1.28.0(long@5.3.2)(protobufjs@8.8.0)':
     dependencies:
-      '@temporalio/proto': 1.24.0
+      '@temporalio/proto': 1.28.0
       long: 5.3.2
-      ms: 3.0.0-canary.1
+      ms: 3.0.0-canary.202508261828
       nexus-rpc: 0.0.3
       protobufjs: 8.8.0
 
-  '@temporalio/core-bridge@1.24.0':
+  '@temporalio/core-bridge@1.28.0(long@5.3.2)(protobufjs@8.8.0)':
     dependencies:
       '@grpc/grpc-js': 1.14.5
-      '@temporalio/common': 1.24.0
+      '@temporalio/common': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      long: 5.3.2
+      protobufjs: 8.8.0
 
-  '@temporalio/nexus@1.24.0':
+  '@temporalio/nexus@1.28.0(long@5.3.2)(protobufjs@8.8.0)':
     dependencies:
-      '@temporalio/client': 1.24.0
-      '@temporalio/common': 1.24.0
-      '@temporalio/proto': 1.24.0
+      '@temporalio/client': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/common': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/proto': 1.28.0
       long: 5.3.2
       nexus-rpc: 0.0.3
+      protobufjs: 8.8.0
 
-  '@temporalio/proto@1.24.0':
+  '@temporalio/proto@1.28.0':
     dependencies:
       long: 5.3.2
       protobufjs: 8.8.0
 
-  '@temporalio/worker@1.24.0':
+  '@temporalio/worker@1.28.0(long@5.3.2)(protobufjs@8.8.0)':
     dependencies:
       '@grpc/grpc-js': 1.14.5
       '@swc/core': 1.16.13
-      '@temporalio/activity': 1.24.0
-      '@temporalio/client': 1.24.0
-      '@temporalio/common': 1.24.0
-      '@temporalio/core-bridge': 1.24.0
-      '@temporalio/nexus': 1.24.0
-      '@temporalio/proto': 1.24.0
-      '@temporalio/workflow': 1.24.0
+      '@temporalio/activity': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/client': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/common': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/core-bridge': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/nexus': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/proto': 1.28.0
+      '@temporalio/workflow': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
       heap-js: 2.7.1
+      long: 5.3.2
       memfs: 4.80.0
       nexus-rpc: 0.0.3
       protobufjs: 8.8.0
@@ -4764,11 +4882,13 @@ snapshots:
       - uglify-js
       - webpack-cli
 
-  '@temporalio/workflow@1.24.0':
+  '@temporalio/workflow@1.28.0(long@5.3.2)(protobufjs@8.8.0)':
     dependencies:
-      '@temporalio/common': 1.24.0
-      '@temporalio/proto': 1.24.0
+      '@temporalio/common': 1.28.0(long@5.3.2)(protobufjs@8.8.0)
+      '@temporalio/proto': 1.28.0
+      long: 5.3.2
       nexus-rpc: 0.0.3
+      protobufjs: 8.8.0
 
   '@tokenizer/inflate@0.4.1':
     dependencies:
@@ -4958,10 +5078,6 @@ snapshots:
 
   '@xtuc/long@4.2.2': {}
 
-  abort-controller@3.0.0:
-    dependencies:
-      event-target-shim: 5.0.1
-
   abstract-logging@2.0.1: {}
 
   acorn-jsx@5.3.2(acorn@8.18.0):
@@ -5045,8 +5161,6 @@ snapshots:
 
   callsites@3.1.0: {}
 
-  caniuse-lite@1.0.30001812: {}
-
   caniuse-lite@1.0.30001815: {}
 
   chalk@4.1.2:
@@ -5091,7 +5205,7 @@ snapshots:
 
   cookie@1.1.1: {}
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.1:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -5191,7 +5305,7 @@ snapshots:
       '@types/estree': 1.0.9
       ajv: 6.15.0
       chalk: 4.1.2
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.1
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -5232,15 +5346,13 @@ snapshots:
 
   esutils@2.0.3: {}
 
-  event-target-shim@5.0.1: {}
-
   eventemitter3@5.0.4: {}
 
   events@3.3.0: {}
 
   execa@8.0.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.1
       get-stream: 8.0.1
       human-signals: 5.0.0
       is-stream: 3.0.0
@@ -5291,7 +5403,7 @@ snapshots:
 
   fastify-plugin@6.0.1: {}
 
-  fastify@5.12.5:
+  fastify@5.12.9:
     dependencies:
       '@fastify/ajv-compiler': 4.0.6
       '@fastify/error': 4.2.0
@@ -5300,7 +5412,7 @@ snapshots:
       abstract-logging: 2.0.1
       avvio: 9.3.0
       fast-json-stringify: 7.0.1
-      find-my-way: 9.9.0
+      find-my-way: 9.10.2
       light-my-request: 6.6.0
       pino: 10.4.0
       process-warning: 5.1.0
@@ -5329,6 +5441,12 @@ snapshots:
   fill-range@7.1.1:
     dependencies:
       to-regex-range: 5.0.1
+
+  find-my-way@9.10.2:
+    dependencies:
+      fast-deep-equal: 3.1.3
+      fast-querystring: 1.1.2
+      safe-regex2: 5.1.1
 
   find-my-way@9.7.0:
     dependencies:
@@ -5574,7 +5692,7 @@ snapshots:
 
   ms@2.1.3: {}
 
-  ms@3.0.0-canary.1: {}
+  ms@3.0.0-canary.202508261828: {}
 
   nanoid@3.3.19: {}
 
@@ -5584,24 +5702,24 @@ snapshots:
 
   natural-compare@1.4.0: {}
 
-  next@15.5.27(@playwright/test@1.57.0)(@types/node@22.10.2)(react-dom@19.0.6(react@19.0.6))(react@19.0.6):
+  next@15.5.29(@playwright/test@1.57.0)(@types/node@22.10.2)(react-dom@19.0.6(react@19.0.6))(react@19.0.6):
     dependencies:
-      '@next/env': 15.5.27
+      '@next/env': 15.5.29
       '@swc/helpers': 0.5.15
-      caniuse-lite: 1.0.30001812
+      caniuse-lite: 1.0.30001815
       postcss: 8.5.29
       react: 19.0.6
       react-dom: 19.0.6(react@19.0.6)
       styled-jsx: 5.1.6(react@19.0.6)
     optionalDependencies:
-      '@next/swc-darwin-arm64': 15.5.27
-      '@next/swc-darwin-x64': 15.5.27
-      '@next/swc-linux-arm64-gnu': 15.5.27
-      '@next/swc-linux-arm64-musl': 15.5.27
-      '@next/swc-linux-x64-gnu': 15.5.27
-      '@next/swc-linux-x64-musl': 15.5.27
-      '@next/swc-win32-arm64-msvc': 15.5.27
-      '@next/swc-win32-x64-msvc': 15.5.27
+      '@next/swc-darwin-arm64': 15.5.29
+      '@next/swc-darwin-x64': 15.5.29
+      '@next/swc-linux-arm64-gnu': 15.5.29
+      '@next/swc-linux-arm64-musl': 15.5.29
+      '@next/swc-linux-x64-gnu': 15.5.29
+      '@next/swc-linux-x64-musl': 15.5.29
+      '@next/swc-win32-arm64-msvc': 15.5.29
+      '@next/swc-win32-x64-msvc': 15.5.29
       '@playwright/test': 1.57.0
       sharp: 0.35.5(@types/node@22.10.2)
     transitivePeerDependencies:
@@ -6182,4 +6300,4 @@ snapshots:
 
   yocto-queue@0.1.0: {}
 
-  zod@3.24.1: {}
+  zod@4.6.7: {}

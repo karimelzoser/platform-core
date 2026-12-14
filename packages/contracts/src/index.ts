@@ -6,7 +6,7 @@ export const riskSchema = z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 
 export const boundedDimensionValueSchema = z.union([
   z.string().max(256),
-  z.number().finite(),
+  z.number(),
   z.boolean(),
   z.null(),
 ]);
@@ -16,13 +16,13 @@ export const boundedDimensionsSchema = z
   .superRefine((value, ctx) => {
     if (Object.keys(value).length > 32) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'bounded dimensions may contain at most 32 keys',
       });
     }
     if (Buffer.byteLength(JSON.stringify(value), 'utf8') > 4096) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'bounded dimensions may not exceed 4096 bytes',
       });
     }
@@ -73,11 +73,11 @@ export const operationalErrorSchema = z.object({
 export type OperationalError = z.infer<typeof operationalErrorSchema>;
 
 export const structuredLogSchema = z.object({
-  timestamp: z.string().datetime(),
+  timestamp: z.iso.datetime(),
   level: z.enum(['debug', 'info', 'warn', 'error']),
   event: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
   service: z.string().min(1).max(100),
-  tenantId: z.string().uuid().optional(),
+  tenantId: z.guid().optional(),
   requestId: z.string().min(1).max(300),
   correlationId: z.string().min(1).max(300),
   causationId: z.string().min(1).max(300).optional(),
@@ -105,18 +105,35 @@ export function encodeStructuredLog(entry: StructuredLog): string {
   return JSON.stringify(structuredLogSchema.parse(entry));
 }
 
+/**
+ * Deterministic W3C trace id for a correlation id. A UUID correlation id
+ * maps to its own hex (so API, command, outbox and worker all derive the
+ * same trace id without a new column on every table); any other bounded
+ * correlation string is hashed. Never returns the all-zero invalid id.
+ */
+export function deriveTraceId(correlationId: string): string {
+  const uuidHex = correlationId.replaceAll('-', '').toLowerCase();
+  if (/^[0-9a-f]{32}$/u.test(uuidHex) && uuidHex !== '0'.repeat(32)) return uuidHex;
+  const digest = createHash('sha256').update(correlationId).digest('hex').slice(0, 32);
+  return digest === '0'.repeat(32) ? `${digest.slice(0, 31)}1` : digest;
+}
+
 export const eventEnvelopeSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: z.string().min(3),
   version: z.number().int().positive(),
-  tenantId: z.string().uuid(),
-  occurredAt: z.string().datetime(),
+  tenantId: z.guid(),
+  occurredAt: z.iso.datetime(),
   source: z.string().min(1),
   correlationId: z.string().min(1).optional(),
   causationId: z.string().min(1).optional(),
-  actor: z.object({ type: actorTypeSchema, id: z.string().uuid().optional() }),
+  traceId: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .optional(),
+  actor: z.object({ type: actorTypeSchema, id: z.guid().optional() }),
   resource: z.object({ type: z.string().min(1), id: z.string().min(1) }),
-  data: z.record(z.unknown()),
+  data: z.record(z.string(), z.unknown()),
 });
 
 export type EventEnvelope = z.infer<typeof eventEnvelopeSchema>;
@@ -139,13 +156,13 @@ export type MeterDefinition = z.infer<typeof meterDefinitionSchema>;
 
 export const usageRecordSchema = z
   .object({
-    id: z.string().uuid(),
-    tenantId: z.string().uuid(),
+    id: z.guid(),
+    tenantId: z.guid(),
     meterKey: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
     meterVersion: z.number().int().positive(),
-    quantity: z.number().positive().finite(),
+    quantity: z.number().positive(),
     unit: z.string().regex(/^[a-z][a-z0-9_.-]{0,63}$/),
-    occurredAt: z.string().datetime(),
+    occurredAt: z.iso.datetime(),
     sourceType: z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/),
     sourceId: z.string().min(1).max(300),
     resourceType: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/),
@@ -154,8 +171,8 @@ export const usageRecordSchema = z
       .string()
       .regex(/^[a-z][a-z0-9_.-]{0,127}$/)
       .optional(),
-    connectionId: z.string().uuid().optional(),
-    estimatedCost: z.number().nonnegative().finite().optional(),
+    connectionId: z.guid().optional(),
+    estimatedCost: z.number().nonnegative().optional(),
     costCurrency: z
       .string()
       .regex(/^[A-Z]{3}$/)
@@ -170,21 +187,21 @@ export const usageRecordSchema = z
     const hasCost = value.estimatedCost !== undefined || value.costCurrency !== undefined;
     if (hasCost && (value.estimatedCost === undefined || value.costCurrency === undefined)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'estimatedCost and costCurrency must be supplied together',
         path: ['estimatedCost'],
       });
     }
     if (!hasCost && value.costState !== 'NONE') {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'costState must be NONE when no cost is present',
         path: ['costState'],
       });
     }
     if (hasCost && value.costState === 'NONE') {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: 'costState must describe an estimated or finalized cost',
         path: ['costState'],
       });
@@ -194,10 +211,10 @@ export const usageRecordSchema = z
 export type UsageRecord = z.infer<typeof usageRecordSchema>;
 
 export const analyticsEventDimensionsSchema = z.object({
-  tenantId: z.string().uuid(),
+  tenantId: z.guid(),
   eventType: z.string().regex(/^[a-z][a-z0-9_.-]{2,127}$/),
   eventVersion: z.number().int().positive(),
-  occurredAt: z.string().datetime(),
+  occurredAt: z.iso.datetime(),
   resourceType: z.string().regex(/^[a-z][a-z0-9_.-]{0,127}$/),
   resourceId: z.string().min(1).max(300),
   correlationId: z.string().min(1).max(300),
@@ -214,28 +231,61 @@ export const approvalActionSchema = z.object({
   resource: z.object({
     type: z.string().min(1),
     id: z.string().min(1),
-    tenantId: z.string().uuid(),
+    tenantId: z.guid(),
   }),
-  input: z.record(z.unknown()),
+  input: z.record(z.string(), z.unknown()),
 });
 
 export type ApprovalAction = z.infer<typeof approvalActionSchema>;
 
-function canonicalize(value: unknown): string {
+/** Maximum nesting accepted anywhere untrusted JSON is canonicalized. */
+export const MAX_JSON_DEPTH = 64;
+
+/**
+ * Iterative depth check for untrusted JSON-shaped values. Recursive
+ * canonicalizers/validators must call this first (or bound their own
+ * recursion) so a deeply nested 1 MiB body cannot overflow the stack.
+ */
+export function jsonDepthExceeds(value: unknown, maxDepth: number = MAX_JSON_DEPTH): boolean {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || current.value === null || typeof current.value !== 'object') continue;
+    if (current.depth > maxDepth) return true;
+    const children = Array.isArray(current.value)
+      ? current.value
+      : Object.values(current.value as Record<string, unknown>);
+    for (const child of children) stack.push({ value: child, depth: current.depth + 1 });
+  }
+  return false;
+}
+
+function canonicalize(value: unknown, depth = 0): string {
+  if (depth > MAX_JSON_DEPTH) throw new Error('Value is nested too deeply');
   if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+  if (Array.isArray(value))
+    return `[${value.map((entry) => canonicalize(entry, depth + 1)).join(',')}]`;
   const record = value as Record<string, unknown>;
   return `{${Object.keys(record)
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalize(record[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${canonicalize(record[key], depth + 1)}`)
     .join(',')}}`;
 }
 
-/** Stable digest prevents an approval from being reused for a changed action. */
-export function approvalActionDigest(action: ApprovalAction): string {
+/**
+ * Stable digest prevents an approval from being reused for a changed action.
+ * When `requestedBy` is supplied the digest also binds the requester, so two
+ * users requesting the identical action hold distinct approval rows (the
+ * approval table is unique on tenant+digest+status) and neither can decide
+ * or execute the other's request. Production approval creation and
+ * consumption always pass the requester; the unbound form remains only for
+ * digest-stability checks that do not represent a stored approval.
+ */
+export function approvalActionDigest(action: ApprovalAction, requestedBy?: string): string {
+  const parsed = approvalActionSchema.parse(action);
   return createHash('sha256')
-    .update(canonicalize(approvalActionSchema.parse(action)))
+    .update(canonicalize(requestedBy === undefined ? parsed : { ...parsed, requestedBy }))
     .digest('hex');
 }
 
@@ -244,8 +294,8 @@ export const connectorManifestSchema = z.object({
   version: z.string().min(1),
   category: z.enum(['COMMERCE', 'MESSAGING', 'SHIPPING', 'PAYMENT', 'EMAIL', 'GENERIC']),
   capabilities: z.array(z.string()).readonly(),
-  credentialSchema: z.record(z.unknown()),
-  settingsSchema: z.record(z.unknown()),
+  credentialSchema: z.record(z.string(), z.unknown()),
+  settingsSchema: z.record(z.string(), z.unknown()),
 });
 
 export type ConnectorManifest = z.infer<typeof connectorManifestSchema>;

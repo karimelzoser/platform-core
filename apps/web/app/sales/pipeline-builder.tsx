@@ -1,6 +1,9 @@
 'use client';
 
 import { useState } from 'react';
+import { enumLabel } from '../i18n/enums';
+import { useTranslations } from '../i18n/client';
+import type { MessageKey } from '../i18n/messages';
 import { createSalesPipeline } from './actions';
 
 interface StageDraft {
@@ -10,15 +13,25 @@ interface StageDraft {
   terminalKind: 'OPEN' | 'WON' | 'LOST';
 }
 
-const initialStages: StageDraft[] = [
-  { key: 1, name: 'Qualified', probabilityBps: 2500, terminalKind: 'OPEN' },
-  { key: 2, name: 'Proposal', probabilityBps: 6000, terminalKind: 'OPEN' },
-  { key: 3, name: 'Won', probabilityBps: 10000, terminalKind: 'WON' },
-  { key: 4, name: 'Lost', probabilityBps: 0, terminalKind: 'LOST' },
+// Default stage names are data the person can edit; they start in the
+// active language and are submitted as typed.
+const initialStageKeys: {
+  key: number;
+  nameKey: MessageKey;
+  probabilityBps: number;
+  terminalKind: StageDraft['terminalKind'];
+}[] = [
+  { key: 1, nameKey: 'sales.stage.qualified', probabilityBps: 2500, terminalKind: 'OPEN' },
+  { key: 2, nameKey: 'sales.stage.proposal', probabilityBps: 6000, terminalKind: 'OPEN' },
+  { key: 3, nameKey: 'sales.stage.won', probabilityBps: 10000, terminalKind: 'WON' },
+  { key: 4, nameKey: 'sales.stage.lost', probabilityBps: 0, terminalKind: 'LOST' },
 ];
 
 export function PipelineBuilder() {
-  const [stages, setStages] = useState<StageDraft[]>(initialStages);
+  const { locale, t } = useTranslations();
+  const [stages, setStages] = useState<StageDraft[]>(() =>
+    initialStageKeys.map(({ nameKey, ...stage }) => ({ ...stage, name: t(nameKey) })),
+  );
   const [nextKey, setNextKey] = useState(5);
 
   function updateStage(key: number, patch: Partial<StageDraft>) {
@@ -45,45 +58,45 @@ export function PipelineBuilder() {
     <form action={createSalesPipeline} className="identity-form">
       <div className="identity-form-grid">
         <div className="identity-field">
-          <label htmlFor="sales-pipeline-name">Pipeline name</label>
+          <label htmlFor="sales-pipeline-name">{t('sales.pipelineName')}</label>
           <input
             id="sales-pipeline-name"
             name="name"
             required
             maxLength={200}
-            placeholder="Direct sales"
+            placeholder={t('sales.pipelineNamePlaceholder')}
           />
         </div>
         <div className="identity-field">
-          <label htmlFor="sales-pipeline-description">Description</label>
+          <label htmlFor="sales-pipeline-description">{t('common.description')}</label>
           <input
             id="sales-pipeline-description"
             name="description"
             maxLength={2000}
-            placeholder="Primary new-business pipeline"
+            placeholder={t('sales.pipelineDescriptionPlaceholder')}
           />
         </div>
       </div>
       <label className="identity-checkbox-row">
         <input name="isDefault" type="checkbox" defaultChecked />
-        <span>Use as the default active pipeline</span>
+        <span>{t('sales.defaultPipeline')}</span>
       </label>
       <div className="identity-table-wrap">
         <table className="identity-table">
           <thead>
             <tr>
-              <th>Stage</th>
-              <th>Probability %</th>
-              <th>Outcome</th>
-              <th>Action</th>
+              <th>{t('sales.column.stage')}</th>
+              <th>{t('sales.column.probability')}</th>
+              <th>{t('sales.column.outcome')}</th>
+              <th>{t('common.action')}</th>
             </tr>
           </thead>
           <tbody>
             {stages.map((stage) => (
               <tr key={stage.key}>
-                <td data-label="Stage">
+                <td data-label={t('sales.column.stage')}>
                   <input
-                    aria-label={`Stage ${String(stage.key)} name`}
+                    aria-label={t('sales.stageNameLabel', { number: stage.key })}
                     name="stageName"
                     required
                     maxLength={120}
@@ -93,9 +106,9 @@ export function PipelineBuilder() {
                     }}
                   />
                 </td>
-                <td data-label="Probability %">
+                <td data-label={t('sales.column.probability')}>
                   <input
-                    aria-label={`Stage ${String(stage.key)} probability`}
+                    aria-label={t('sales.stageProbabilityLabel', { number: stage.key })}
                     name="stageProbabilityPercent"
                     type="number"
                     min={0}
@@ -110,9 +123,9 @@ export function PipelineBuilder() {
                     }}
                   />
                 </td>
-                <td data-label="Outcome">
+                <td data-label={t('sales.column.outcome')}>
                   <select
-                    aria-label={`Stage ${String(stage.key)} outcome`}
+                    aria-label={t('sales.stageOutcomeLabel', { number: stage.key })}
                     name="stageTerminalKind"
                     value={stage.terminalKind}
                     onChange={(event) => {
@@ -121,12 +134,12 @@ export function PipelineBuilder() {
                       });
                     }}
                   >
-                    <option value="OPEN">Open</option>
-                    <option value="WON">Won</option>
-                    <option value="LOST">Lost</option>
+                    <option value="OPEN">{enumLabel(locale, 'terminalKind', 'OPEN')}</option>
+                    <option value="WON">{enumLabel(locale, 'terminalKind', 'WON')}</option>
+                    <option value="LOST">{enumLabel(locale, 'terminalKind', 'LOST')}</option>
                   </select>
                 </td>
-                <td data-label="Action">
+                <td data-label={t('common.action')}>
                   <button
                     className="ds-button ds-button--secondary"
                     type="button"
@@ -135,7 +148,7 @@ export function PipelineBuilder() {
                     }}
                     disabled={stages.length === 1}
                   >
-                    Remove
+                    {t('common.remove')}
                   </button>
                 </td>
               </tr>
@@ -151,10 +164,10 @@ export function PipelineBuilder() {
             addStage();
           }}
         >
-          Add stage
+          {t('sales.addStage')}
         </button>
         <button className="ds-button ds-button--primary" type="submit">
-          Create pipeline
+          {t('sales.createPipeline')}
         </button>
       </div>
     </form>

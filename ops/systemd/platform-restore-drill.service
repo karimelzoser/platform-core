@@ -1,0 +1,18 @@
+[Unit]
+Description=PRENEURA platform restore drill against latest backup (queue item 22)
+Documentation=file:docs/DEPLOYMENT_AND_DR.md
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Adjust to the checkout path on the host. Restores the newest backup into
+# a guarded scratch database, verifies ledger/rows/API boot, drops the
+# scratch, and writes a measured RPO/RTO report under
+# docker/vps/ops-state/restore-drills/. Production data is never touched.
+WorkingDirectory=/opt/platform-core
+ExecStart=/bin/sh -ec 'latest=$(ls -d /opt/platform-core/docker/vps/backups/20*T*Z 2>/dev/null | sort | tail -n 1); test -n "$latest" || { echo "no backup found to drill" >&2; exit 1; }; exec /opt/platform-core/scripts/vps/restore-drill.sh "$latest"'
+User=root
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

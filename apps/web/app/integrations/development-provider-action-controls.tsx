@@ -1,6 +1,7 @@
 'use client';
 
 import { useActionState } from 'react';
+import { useTranslations } from '../i18n/client';
 import { requestDevelopmentProviderAction, type IntegrationActionState } from './actions';
 
 const initialState: IntegrationActionState = {};
@@ -13,18 +14,16 @@ export function DevelopmentProviderActionControls({
   connectionId: string;
   connectorKey: 'development-api' | 'development-web-chat';
 }) {
+  const { t } = useTranslations();
   const [state, action] = useActionState(requestDevelopmentProviderAction, initialState);
   return (
-    <section className="customer-form" aria-label="Development provider action">
-      <h2>Development-only action</h2>
-      <p className="muted">
-        This requests approval for a harmless fixture echo through the same durable connector worker
-        path. It does not contact a provider.
-      </p>
+    <section className="customer-form" aria-label={t('integrations.devActionLabel')}>
+      <h2>{t('integrations.devActionTitle')}</h2>
+      <p className="muted">{t('integrations.devActionNote')}</p>
       <form action={action} className="approval-actions">
         <input type="hidden" name="connectionId" value={connectionId} />
         <input type="hidden" name="connectorKey" value={connectorKey} />
-        <button type="submit">Request development echo</button>
+        <button type="submit">{t('integrations.requestDevEcho')}</button>
       </form>
       {state.error ? (
         <p className="form-error" role="alert">

@@ -21,6 +21,8 @@ interface ClaimedOutboundMessage {
 interface DispatchRoute {
   connectorKey: string;
   providerConversationId: string;
+  settings: Record<string, unknown>;
+  secretReference: string | undefined;
   attachments: Array<{
     storageKey: string;
     mediaType: 'IMAGE' | 'DOCUMENT' | 'AUDIO' | 'VIDEO';
@@ -74,6 +76,10 @@ export class OutboundMessageProcessor {
         idempotencyKey: message.id,
         body: message.body,
         attachments: route.attachments,
+        // Per-connection routing for real adapters; the secret reference is
+        // resolved inside the connector at the provider-call boundary.
+        settings: route.settings,
+        ...(route.secretReference ? { secretReference: route.secretReference } : {}),
       }),
     );
     await this.recordSent(message, result.providerMessageId, result.acceptedAt, route.connectorKey);
@@ -92,7 +98,10 @@ export class OutboundMessageProcessor {
         const route = await sql<{
           connector_key: string;
           provider_conversation_id: string | null;
-        }>`select connection.connector_key, conversation.provider_conversation_id
+          settings: Record<string, unknown>;
+          secret_reference: string | null;
+        }>`select connection.connector_key, conversation.provider_conversation_id,
+              connection.settings, secret.reference as secret_reference
           from messaging.messages as message
           join messaging.conversations as conversation
             on conversation.tenant_id = message.tenant_id
@@ -100,9 +109,13 @@ export class OutboundMessageProcessor {
           join integrations.connections as connection
             on connection.tenant_id = message.tenant_id
             and connection.id = message.connection_id
+          left join integrations.secret_references as secret
+            on secret.tenant_id = connection.tenant_id
+            and secret.id = connection.secret_reference_id
+            and secret.state in ('ACTIVE', 'ROTATING')
           where message.id = ${message.id}::uuid
             and message.delivery_claimed_by = ${this.workerId}
-          for share`.execute(transaction);
+          for share of message, conversation, connection`.execute(transaction);
         const claimedRoute = route.rows[0];
         if (!claimedRoute?.provider_conversation_id)
           throw new Error('Outbound message has no dispatchable provider conversation');
@@ -118,6 +131,8 @@ export class OutboundMessageProcessor {
         return {
           connectorKey: claimedRoute.connector_key,
           providerConversationId: claimedRoute.provider_conversation_id,
+          settings: claimedRoute.settings,
+          secretReference: claimedRoute.secret_reference ?? undefined,
           attachments: attachments.rows.map((attachment) => ({
             storageKey: attachment.storage_key,
             mediaType: attachment.media_type,

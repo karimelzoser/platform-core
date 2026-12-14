@@ -1,5 +1,15 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { enumLabel } from '../i18n/enums';
+import { formatDateTime, formatNumber, type Locale } from '../i18n/locale';
+import type { MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('shipping.title')} | ${t('shell.brand')}` };
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -22,6 +32,7 @@ interface OrderItem {
 }
 
 export default async function ShippingPage() {
+  const { locale, t } = await getTranslations();
   const [shipments, orders] = await Promise.all([loadShipments(), loadOrders()]);
   const orderNumbers = new Map(
     orders.kind === 'success'
@@ -39,37 +50,43 @@ export default async function ShippingPage() {
     <main className="customers-page">
       <header className="customer-profile-header shipping-routing-header">
         <div>
-          <p className="eyebrow">SHIPPING</p>
-          <h1>Shipping operations</h1>
-          <p dir="auto">
-            Carrier-neutral fulfillment visibility, tracking normalization, provider sync health,
-            and delivery rescue from one tenant-isolated workspace.
-          </p>
+          <p className="eyebrow">{t('shipping.eyebrow')}</p>
+          <h1>{t('shipping.heading')}</h1>
+          <p>{t('shipping.description')}</p>
         </div>
         <Link className="shipping-routing-back" href="/shipping/routing">
-          Routing intelligence
+          {t('shipping.routingLink')}
         </Link>
       </header>
 
       {shipments.kind === 'success' ? (
-        <section className="shipping-summary-strip" aria-label="Shipping operations summary">
-          <SummaryMetric label="Shipments" value={String(items.length)} />
-          <SummaryMetric label="Active" value={String(active)} />
-          <SummaryMetric label="Exceptions" value={String(exceptions)} />
-          <SummaryMetric label="Provider sync attention" value={String(syncPending)} />
+        <section className="shipping-summary-strip" aria-label={t('shipping.summaryLabel')}>
+          <SummaryMetric
+            label={t('shipping.metric.shipments')}
+            value={formatNumber(locale, items.length)}
+          />
+          <SummaryMetric label={t('shipping.metric.active')} value={formatNumber(locale, active)} />
+          <SummaryMetric
+            label={t('shipping.metric.exceptions')}
+            value={formatNumber(locale, exceptions)}
+          />
+          <SummaryMetric
+            label={t('shipping.metric.syncAttention')}
+            value={formatNumber(locale, syncPending)}
+          />
         </section>
       ) : null}
 
       {shipments.kind === 'success' ? (
         items.length ? (
           <section className="customer-card customer-card-wide order-list-card">
-            <div className="order-table" role="table" aria-label="Shipments">
+            <div className="order-table" role="table" aria-label={t('shipping.listLabel')}>
               <div className="order-table-row order-table-head shipping-list-row" role="row">
-                <span role="columnheader">Shipment</span>
-                <span role="columnheader">Order</span>
-                <span role="columnheader">State</span>
-                <span role="columnheader">Provider sync</span>
-                <span role="columnheader">Delivery / updated</span>
+                <span role="columnheader">{t('shipping.column.shipment')}</span>
+                <span role="columnheader">{t('common.order')}</span>
+                <span role="columnheader">{t('shipping.column.state')}</span>
+                <span role="columnheader">{t('shipping.column.providerSync')}</span>
+                <span role="columnheader">{t('shipping.column.deliveryUpdated')}</span>
               </div>
               {items.map((shipment) => (
                 <Link
@@ -77,25 +94,43 @@ export default async function ShippingPage() {
                   href={`/shipping/${shipment.id}`}
                   key={shipment.id}
                 >
-                  <span data-label="Shipment">
-                    <strong dir="ltr">{shipment.trackingNumber ?? 'Tracking pending'}</strong>
-                    <small dir="ltr">{shipment.id}</small>
-                  </span>
-                  <span data-label="Order">
-                    <strong dir="ltr">
-                      {orderNumbers.get(shipment.orderId) ?? shipment.orderId}
+                  <span data-label={t('shipping.column.shipment')}>
+                    <strong>
+                      {shipment.trackingNumber ? (
+                        <bdi>{shipment.trackingNumber}</bdi>
+                      ) : (
+                        t('shipping.trackingPending')
+                      )}
                     </strong>
-                    <small dir="ltr">{shipment.fulfillmentId}</small>
+                    <small>
+                      <bdi>{shipment.id}</bdi>
+                    </small>
                   </span>
-                  <span data-label="State">
-                    <Status value={shipment.status} />
+                  <span data-label={t('common.order')}>
+                    <strong>
+                      <bdi>{orderNumbers.get(shipment.orderId) ?? shipment.orderId}</bdi>
+                    </strong>
+                    <small>
+                      <bdi>{shipment.fulfillmentId}</bdi>
+                    </small>
                   </span>
-                  <span data-label="Provider sync">{shipment.providerSyncState}</span>
-                  <span data-label="Delivery / updated" dir="auto">
+                  <span data-label={t('shipping.column.state')}>
+                    <Status locale={locale} value={shipment.status} />
+                  </span>
+                  <span data-label={t('shipping.column.providerSync')}>
+                    {enumLabel(locale, 'workflowState', shipment.providerSyncState)}
+                  </span>
+                  <span data-label={t('shipping.column.deliveryUpdated')}>
                     {shipment.estimatedDeliveryAt
-                      ? `ETA ${new Date(shipment.estimatedDeliveryAt).toLocaleString()}`
-                      : 'ETA unavailable'}
-                    <small>Updated {new Date(shipment.updatedAt).toLocaleString()}</small>
+                      ? t('shipping.eta', {
+                          date: formatDateTime(locale, shipment.estimatedDeliveryAt),
+                        })
+                      : t('shipping.etaUnavailable')}
+                    <small>
+                      {t('shipping.updatedAt', {
+                        date: formatDateTime(locale, shipment.updatedAt),
+                      })}
+                    </small>
                   </span>
                 </Link>
               ))}
@@ -103,17 +138,14 @@ export default async function ShippingPage() {
           </section>
         ) : (
           <section className="state-panel customer-state">
-            <h2>No canonical shipments yet</h2>
-            <p>
-              Shipments appear here after fulfillment enters the provider-neutral shipping domain.
-              The workspace never fabricates carrier data.
-            </p>
+            <h2>{t('shipping.emptyTitle')}</h2>
+            <p>{t('shipping.emptyDescription')}</p>
           </section>
         )
       ) : (
         <section className="state-panel customer-state">
-          <h2>Shipping unavailable</h2>
-          <p>{shipments.detail}</p>
+          <h2>{t('shipping.unavailableTitle')}</h2>
+          <p>{t(shipments.detail)}</p>
         </section>
       )}
     </main>
@@ -129,26 +161,26 @@ function SummaryMetric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Status({ value }: { value: string }) {
+function Status({ locale, value }: { locale: Locale; value: string }) {
   const className = value === 'EXCEPTION' ? 'status-pill shipping-status-exception' : 'status-pill';
-  return <span className={className}>{value}</span>;
+  return <span className={className}>{enumLabel(locale, 'shipmentStatus', value)}</span>;
 }
 
 async function loadShipments(): Promise<
-  { kind: 'success'; items: ShipmentItem[] } | { kind: 'error'; detail: string }
+  { kind: 'success'; items: ShipmentItem[] } | { kind: 'error'; detail: MessageKey }
 > {
   const session = await sessionHeaders();
-  if (!session) return { kind: 'error', detail: 'Sign in and select an organization.' };
+  if (!session) return { kind: 'error', detail: 'common.signInFirst' };
   try {
     const response = await fetch(new URL('/v1/shipping/shipments?limit=100', session.baseUrl), {
       headers: session.headers,
       cache: 'no-store',
     });
-    if (!response.ok) return { kind: 'error', detail: 'Shipping request failed.' };
+    if (!response.ok) return { kind: 'error', detail: 'shipping.error.requestFailed' };
     const payload = (await response.json()) as { items?: ShipmentItem[] };
     return { kind: 'success', items: Array.isArray(payload.items) ? payload.items : [] };
   } catch {
-    return { kind: 'error', detail: 'Shipping API is unavailable.' };
+    return { kind: 'error', detail: 'shipping.error.apiUnavailable' };
   }
 }
 

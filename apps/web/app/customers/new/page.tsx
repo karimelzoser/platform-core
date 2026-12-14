@@ -1,19 +1,24 @@
 import type { Metadata } from 'next';
+import { getTranslations } from '../../i18n/server';
 import { CustomerForm } from './customer-form';
 
-export const metadata: Metadata = { title: 'Create customer | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: t('customerNew.metaTitle') };
+}
 
-export default function NewCustomerPage() {
+export default async function NewCustomerPage() {
+  const { t } = await getTranslations();
   return (
     <main className="customers-page" aria-labelledby="create-customer-title">
       <a className="back-link" href="/customers">
-        Back to customers
+        {t('customerDetail.back')}
       </a>
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">CUSTOMER 360</p>
-          <h1 id="create-customer-title">Create customer</h1>
-          <p>Record an authorized customer profile using live platform services.</p>
+          <p className="eyebrow">{t('customerDetail.eyebrow')}</p>
+          <h1 id="create-customer-title">{t('customers.create')}</h1>
+          <p>{t('customerNew.intro')}</p>
         </div>
       </header>
       <CustomerForm />

@@ -29,9 +29,9 @@ const shopifySettingsSchema = z.object({
 });
 
 const orderActionInputSchema = z.object({
-  canonicalOrderId: z.string().uuid(),
+  canonicalOrderId: z.guid(),
   externalOrderId: z.string().trim().min(1).max(500),
-  patch: z.record(z.unknown()).optional(),
+  patch: z.record(z.string(), z.unknown()).optional(),
 });
 
 function signature(rawBody: Uint8Array): string {
@@ -109,7 +109,7 @@ export const developmentShopifyPublicAppConnector: Connector = {
   },
   normalizeWebhook({ headers, body }): Promise<WebhookEnvelope> {
     const { deliveryId, eventType } = this.identifyWebhook({ headers, body });
-    const parsedBody = z.record(z.unknown()).parse(body);
+    const parsedBody = z.record(z.string(), z.unknown()).parse(body);
     return Promise.resolve({
       deliveryId,
       eventType: `shopify.${eventType.replaceAll('/', '.')}`,
@@ -159,6 +159,7 @@ export const developmentShopifyPublicAppConnector: Connector = {
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     });
   },
   registerWebhook(input) {

@@ -107,7 +107,7 @@ async function assertResponsiveAndRtl(page: Page, testInfo: TestInfo) {
   await expect(page.getByRole('heading', { name: 'Set up Preview Tenant' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('heading', { name: 'Reusable business context' })).toBeVisible();
-  await page.getByRole('button', { name: 'العربية · RTL' }).click();
+  await page.getByRole('button', { name: 'العربية' }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   const screenshot = testInfo.outputPath('onboarding-mobile-rtl.png');
@@ -116,6 +116,6 @@ async function assertResponsiveAndRtl(page: Page, testInfo: TestInfo) {
     path: screenshot,
     contentType: 'image/png',
   });
-  await page.getByRole('button', { name: 'English · LTR' }).click();
+  await page.getByRole('button', { name: 'English' }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
 }

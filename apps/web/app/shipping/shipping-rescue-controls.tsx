@@ -1,6 +1,8 @@
 'use client';
 
 import { useActionState } from 'react';
+import { useTranslations } from '../i18n/client';
+import { enumLabel } from '../i18n/enums';
 import { updateShippingRescueCase, type ShippingActionState } from './actions';
 
 const initialState: ShippingActionState = {};
@@ -20,27 +22,33 @@ export function ShippingRescueControls({
   state,
   permissions,
 }: ShippingRescueControlsProps) {
+  const { locale, t } = useTranslations();
   const [actionState, action] = useActionState(updateShippingRescueCase, initialState);
   const canManage = permissions.includes('shipping.rescue.manage');
   const next =
     state === 'CONTACT_REQUIRED'
       ? {
           state: 'CONTACTED',
-          label: 'Mark buyer contacted',
+          label: t('shipping.rescue.markContacted'),
           summary: 'Buyer contacted and delivery details reviewed from the shipping workspace.',
         }
       : state === 'CONTACTED'
         ? {
             state: 'RESOLVED',
-            label: 'Resolve rescue case',
+            label: t('shipping.rescue.resolve'),
             summary: 'Delivery rescue completed from the shipping workspace.',
           }
         : undefined;
 
-  if (!canManage)
-    return <p className="muted">You have read-only access to delivery rescue state.</p>;
+  if (!canManage) return <p className="muted">{t('shipping.rescue.readOnly')}</p>;
   if (!next)
-    return <p className="muted">No direct rescue transition is available from state {state}.</p>;
+    return (
+      <p className="muted">
+        {t('shipping.rescue.noTransition', {
+          state: enumLabel(locale, 'rescueState', state),
+        })}
+      </p>
+    );
 
   return (
     <>
@@ -61,7 +69,7 @@ export function ShippingRescueControls({
       ) : null}
       {actionState.completed ? (
         <p className="merge-success" role="status">
-          Rescue state updated.
+          {t('shipping.rescue.updated')}
         </p>
       ) : null}
     </>

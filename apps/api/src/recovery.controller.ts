@@ -11,7 +11,7 @@ import {
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
-import { CommandExecutionError } from '@platform/command-execution';
+import { ApprovalRequiredError, CommandExecutionError } from '@platform/command-execution';
 import { AuthenticatedContextService } from './authenticated-context.service.js';
 import {
   RecoveryService,
@@ -212,6 +212,7 @@ export class RecoveryController {
     try {
       return await operation();
     } catch (error) {
+      if (error instanceof ApprovalRequiredError) throw error;
       if (error instanceof CommandExecutionError) {
         if (error.code === 'authorization_denied') throw new ForbiddenException(error.message);
         throw new ConflictException(error.message);

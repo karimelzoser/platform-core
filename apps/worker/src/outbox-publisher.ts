@@ -1,5 +1,7 @@
 import { sql, type PlatformDatabase } from '@platform/database';
-import { RetentionPolicy, StorageType, StringCodec, type NatsConnection } from 'nats';
+import { RetentionPolicy, StorageType, StringCodec, headers, type NatsConnection } from 'nats';
+import { deriveTraceId, formatTraceparent, newSpanId } from '@platform/observability';
+import { workerLogger } from './observability.js';
 
 const codec = StringCodec();
 
@@ -10,6 +12,7 @@ interface ClaimedOutboxEvent {
   event_version: number;
   source: string;
   correlation_id: string | null;
+  trace_id: string | null;
   causation_id: string | null;
   actor_type: 'USER' | 'AI' | 'SYSTEM' | 'SERVICE' | 'INTEGRATION';
   actor_id: string | null;
@@ -36,6 +39,12 @@ export class OutboxPublisher {
         subjects: ['platform.>'],
         retention: RetentionPolicy.Limits,
         storage: StorageType.File,
+        // Bounded retention for new streams (audit P1-7): committed events
+        // are canonical in PostgreSQL, so the stream is a coordination
+        // transport, not an archive. Existing streams keep their config
+        // until an operator updates them; see docs/WORKFLOWS.md.
+        max_age: 90 * 24 * 60 * 60 * 1_000_000_000,
+        max_bytes: 1024 * 1024 * 1024,
       });
     }
   }
@@ -57,15 +66,34 @@ export class OutboxPublisher {
           source: event.source,
           correlationId: event.correlation_id ?? undefined,
           causationId: event.causation_id ?? undefined,
+          // Trace continuity API -> command -> outbox -> worker: the
+          // stored trace id, or the deterministic derivation from the
+          // correlation id for rows written without one.
+          traceId:
+            event.trace_id ??
+            (event.correlation_id ? deriveTraceId(event.correlation_id) : undefined),
           actor: { type: event.actor_type, id: event.actor_id ?? undefined },
           resource: { type: event.resource_type, id: event.resource_id },
           data: event.data,
         };
+        const publishHeaders = headers();
+        if (envelope.traceId) {
+          publishHeaders.set(
+            'traceparent',
+            formatTraceparent({ traceId: envelope.traceId, spanId: newSpanId() }),
+          );
+        }
         await jetstream.publish(
           `platform.${event.event_type}.v${String(event.event_version)}`,
           codec.encode(JSON.stringify(envelope)),
-          { msgID: event.id },
+          { msgID: event.id, headers: publishHeaders },
         );
+        workerLogger.debug('outbox_event_published', {
+          eventType: event.event_type,
+          tenantId: event.tenant_id,
+          correlationId: event.correlation_id ?? undefined,
+          traceId: envelope.traceId,
+        });
         await sql`select platform.mark_outbox_published(${event.id}::uuid, ${this.workerId})`.execute(
           this.db,
         );

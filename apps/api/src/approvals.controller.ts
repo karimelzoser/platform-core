@@ -2,12 +2,14 @@ import {
   BadRequestException,
   Body,
   Controller,
+  ForbiddenException,
   Get,
   Headers,
   Param,
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ApprovalRequestError, ApprovalRequiredError } from '@platform/command-execution';
 import { ApprovalError, ApprovalService } from './approval.service.js';
 import { AuthenticatedContextService } from './authenticated-context.service.js';
 import { CustomerService } from '@platform/crm';
@@ -210,6 +212,9 @@ export class ApprovalsController {
     try {
       return await operation();
     } catch (error) {
+      if (error instanceof ApprovalRequiredError) throw error;
+      if (error instanceof ApprovalRequestError && error.code === 'permission_denied')
+        throw new ForbiddenException(error.message);
       if (error instanceof ApprovalError || error instanceof Error)
         throw new BadRequestException(error.message);
       throw error;

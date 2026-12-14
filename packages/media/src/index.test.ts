@@ -37,3 +37,19 @@ void test('writes and reads only the declared bounded media bytes', async () => 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+void test('rejects tenant-segment traversal and mismatched media bytes', async () => {
+  const { mediaBytesMatchContentType } = await import('./index.js');
+  assert.throws(() => localMediaPath('/srv/media', { ...reference, tenantId: '../../etc' }));
+  assert.equal(
+    mediaBytesMatchContentType(
+      'image/png',
+      new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    ),
+    true,
+  );
+  assert.equal(
+    mediaBytesMatchContentType('image/png', new TextEncoder().encode('<html>hi</html>')),
+    false,
+  );
+});

@@ -2,14 +2,14 @@ import {
   BadRequestException,
   Body,
   Controller,
-  ForbiddenException,
+  Get,
   Headers as NestHeaders,
   HttpCode,
   HttpStatus,
-  NotFoundException,
   Param,
   PayloadTooLargeException,
   Post,
+  Query,
   UnauthorizedException,
 } from '@nestjs/common';
 import {
@@ -23,6 +23,29 @@ const maximumWebhookBytes = 1_048_576;
 @Controller('v1/webhooks')
 export class WebhookController {
   public constructor(private readonly ingress: WebhookIngressService) {}
+
+  /**
+   * Meta-style subscription handshake: echo hub.challenge only when the
+   * per-connection verify token matches. All failures answer the same 401
+   * so the endpoint cannot enumerate connections or connectors.
+   */
+  @Get(':connectorKey/:connectionId')
+  public async challenge(
+    @Param('connectorKey') connectorKey: string,
+    @Param('connectionId') connectionId: string,
+    @Query() query: Record<string, string | string[] | undefined>,
+  ): Promise<string> {
+    const flattened = Object.fromEntries(
+      Object.entries(query).map(([name, value]) => [name, Array.isArray(value) ? value[0] : value]),
+    );
+    const challenge = await this.ingress.verifyChallenge({
+      connectorKey,
+      connectionId,
+      query: flattened,
+    });
+    if (challenge === null) throw new UnauthorizedException('Webhook verification failed');
+    return challenge;
+  }
 
   @Post(':connectorKey/:connectionId')
   @HttpCode(HttpStatus.ACCEPTED)
@@ -54,13 +77,12 @@ export class WebhookController {
       payload,
       correlationId: correlationId(headers.get('x-correlation-id') ?? undefined),
     });
-    if (outcome.kind === 'unknown_connector' || outcome.kind === 'unknown_connection') {
-      throw new NotFoundException('Unknown integration');
+    // Uniform failure: unknown connector/connection, disabled connection,
+    // bad signature and unparseable payload are indistinguishable to the
+    // caller, so ingress cannot be used to enumerate connections (P1-5).
+    if (outcome.kind !== 'accepted' && outcome.kind !== 'duplicate') {
+      throw new UnauthorizedException('Webhook verification failed');
     }
-    if (outcome.kind === 'disabled_connection')
-      throw new ForbiddenException('Integration is disabled');
-    if (outcome.kind === 'invalid_signature')
-      throw new UnauthorizedException('Invalid webhook signature');
     return { deliveryId: outcome.deliveryId, duplicate: outcome.kind === 'duplicate' };
   }
 }

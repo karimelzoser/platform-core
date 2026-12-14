@@ -2,6 +2,7 @@
 
 import { useActionState, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useTranslations } from '../../i18n/client';
 import { sendConversationMessage, type SendConversationMessageState } from './actions';
 
 const initialState: SendConversationMessageState = {};
@@ -21,6 +22,7 @@ export function MessageComposeForm({
   conversationId: string;
   templates: readonly MessageTemplate[];
 }) {
+  const { t } = useTranslations();
   const [state, action] = useActionState(sendConversationMessage, initialState);
   const [submissionId, setSubmissionId] = useState('');
   const [body, setBody] = useState('');
@@ -43,7 +45,7 @@ export function MessageComposeForm({
       <input name="submissionId" type="hidden" value={submissionId} readOnly />
       {templates.length ? (
         <label>
-          Start from a template
+          {t('compose.startFromTemplate')}
           <select
             value={templateId}
             onChange={(event) => {
@@ -53,7 +55,7 @@ export function MessageComposeForm({
               if (selected) setBody(selected.body);
             }}
           >
-            <option value="">Write a custom reply</option>
+            <option value="">{t('compose.customReply')}</option>
             {templates.map((template) => (
               <option key={template.id} value={template.id}>
                 {template.name} ({template.locale.toUpperCase()})
@@ -63,11 +65,11 @@ export function MessageComposeForm({
         </label>
       ) : null}
       <label>
-        Reply
+        {t('compose.reply')}
         <textarea
           name="body"
           maxLength={20_000}
-          placeholder="Write a reply…"
+          placeholder={t('compose.replyPlaceholder')}
           required
           disabled={!submissionId}
           value={body}
@@ -77,12 +79,10 @@ export function MessageComposeForm({
         />
       </label>
       <label>
-        Attachment (development local media, max 700 KB)
+        {t('compose.attachment')}
         <input name="attachment" type="file" accept="image/*,.pdf,.txt" disabled={!submissionId} />
       </label>
-      <p className="muted">
-        The message is queued securely and dispatched by the worker after the database commit.
-      </p>
+      <p className="muted">{t('compose.queueNote')}</p>
       {state.error ? (
         <p className="form-error" role="alert">
           {state.error}
@@ -90,7 +90,7 @@ export function MessageComposeForm({
       ) : null}
       {state.queued ? (
         <p className="merge-success" role="status">
-          Message queued for delivery.
+          {t('compose.queued')}
         </p>
       ) : null}
       <SendSubmit disabled={!submissionId} />
@@ -104,10 +104,11 @@ function inputValue(element: unknown): string {
 }
 
 function SendSubmit({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslations();
   const { pending } = useFormStatus();
   return (
     <button className="action" type="submit" disabled={disabled || pending}>
-      {pending ? 'Queueing message…' : 'Queue message'}
+      {pending ? t('compose.queueing') : t('compose.queue')}
     </button>
   );
 }

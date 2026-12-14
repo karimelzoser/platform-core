@@ -1,7 +1,10 @@
 import {
   ConnectorRegistry,
+  parseCommerceSyncCommand,
   parseInboundMessagingWebhook,
   parseMessagingDeliveryReceipt,
+  parsePaymentStatusEvent,
+  parseShippingTrackingEvent,
   parseVerifiedConsentWebhook,
   type MessagingConnector,
   type Connector,
@@ -15,6 +18,7 @@ interface ClaimedWebhookDelivery {
   id: string;
   tenant_id: string;
   connection_id: string;
+  provider_delivery_id: string;
   headers: Record<string, string>;
   payload: Record<string, unknown>;
   attempts: number;
@@ -51,16 +55,36 @@ export class MessagingWebhookProcessor {
   private async processDelivery(delivery: ClaimedWebhookDelivery): Promise<void> {
     const connectorKey = await this.resolveConnectorKey(delivery);
     const connector = this.connectors.get(connectorKey);
-    const envelope = await connector.normalizeWebhook({
-      headers: new Headers(Object.entries(delivery.headers)),
-      body: delivery.payload,
-    });
+    const headers = new Headers(Object.entries(delivery.headers));
+    // Fan-out deliveries (one row per event, same raw payload) select the
+    // envelope this row was created for; a missing match fails the attempt
+    // rather than persisting the wrong event.
+    let envelope: WebhookEnvelope;
+    if (connector.normalizeWebhooks) {
+      const envelopes = await connector.normalizeWebhooks({ headers, body: delivery.payload });
+      const matched = envelopes.find(
+        (candidate) => candidate.deliveryId === delivery.provider_delivery_id,
+      );
+      if (!matched) throw new Error('Fan-out webhook event was not found in delivery payload');
+      envelope = matched;
+    } else {
+      envelope = await connector.normalizeWebhook({ headers, body: delivery.payload });
+    }
     const inbound = parseInboundMessagingWebhook(envelope, messagingChannels(connector));
     if (inbound) return this.persistInbound(delivery, connectorKey, envelope, inbound);
     const receipt = parseMessagingDeliveryReceipt(envelope);
     if (receipt) return this.persistDeliveryReceipt(delivery, connectorKey, envelope, receipt);
     const consent = parseVerifiedConsentWebhook(envelope);
     if (consent) return this.persistVerifiedConsent(delivery, connectorKey, envelope, consent);
+    const commerceCommand = parseCommerceSyncCommand(envelope);
+    if (commerceCommand)
+      return this.persistCommerceCommand(delivery, connectorKey, envelope, commerceCommand);
+    const trackingEvent = parseShippingTrackingEvent(envelope);
+    if (trackingEvent)
+      return this.persistTrackingEvent(delivery, connectorKey, envelope, trackingEvent);
+    const paymentEvent = parsePaymentStatusEvent(envelope);
+    if (paymentEvent)
+      return this.persistPaymentEvent(delivery, connectorKey, envelope, paymentEvent);
     await this.reject(delivery, connectorKey, envelope);
   }
 
@@ -149,6 +173,289 @@ export class MessagingWebhookProcessor {
           ${JSON.stringify({ customerId: consent.customerId, channel: consent.channel, evidenceId })}::jsonb,
           ${`crm:consent:${evidenceId}`}
         )`.execute(transaction);
+      },
+    );
+  }
+
+  /**
+   * Records a canonical commerce sync command from a verified provider
+   * webhook for the commerce/CRM command path, deduplicated by connection
+   * + command dedupe key (redelivery of unchanged data is a no-op).
+   */
+  private async persistCommerceCommand(
+    delivery: ClaimedWebhookDelivery,
+    connectorKey: string,
+    envelope: WebhookEnvelope,
+    command: NonNullable<ReturnType<typeof parseCommerceSyncCommand>>,
+  ): Promise<void> {
+    await withTenantTransaction(
+      this.database,
+      {
+        tenantId: delivery.tenant_id,
+        actorId: null,
+        subject: `worker:webhook:${connectorKey}`,
+        requestId: delivery.id,
+      },
+      async (transaction) => {
+        const lease = await sql<{ id: string }>`select id from integrations.webhook_deliveries
+          where id = ${delivery.id}::uuid and state = 'PROCESSING' and claimed_by = ${this.workerId}
+          for update`.execute(transaction);
+        if (!lease.rows[0]) return;
+        await sql`insert into platform.outbox_events (
+          tenant_id, event_type, source, correlation_id, causation_id, actor_type,
+          resource_type, resource_id, data, dedupe_key
+        ) values (
+          ${delivery.tenant_id}::uuid, 'commerce.sync.command_received',
+          'commerce-webhook-worker', ${delivery.id}, ${delivery.id}, 'INTEGRATION',
+          ${`commerce.${command.command.split('.')[0] ?? 'store'}`}, ${command.externalId},
+          ${JSON.stringify({ connectionId: delivery.connection_id, command })}::jsonb,
+          ${`commerce-sync:${delivery.connection_id}:${command.dedupeKey}`}
+        ) on conflict (tenant_id, dedupe_key) where dedupe_key is not null do nothing`.execute(
+          transaction,
+        );
+        await sql`update integrations.webhook_deliveries
+          set state = 'PROCESSED', processed_at = now(), normalized_event = ${JSON.stringify(envelope)}::jsonb,
+              last_error = null, claimed_at = null, claimed_by = null
+          where id = ${delivery.id}::uuid and state = 'PROCESSING' and claimed_by = ${this.workerId}`.execute(
+          transaction,
+        );
+      },
+    );
+  }
+
+  /**
+   * Applies a canonical carrier tracking event (increment 5) to the
+   * shipment matched through this connection's carrier account
+   * (provider reference or tracking number, tenant-scoped by RLS).
+   * Unmatched events are still recorded as a deduped outbox event for
+   * reconciliation; redelivery is an idempotent no-op.
+   */
+  private async persistTrackingEvent(
+    delivery: ClaimedWebhookDelivery,
+    connectorKey: string,
+    envelope: WebhookEnvelope,
+    event: NonNullable<ReturnType<typeof parseShippingTrackingEvent>>,
+  ): Promise<void> {
+    await withTenantTransaction(
+      this.database,
+      {
+        tenantId: delivery.tenant_id,
+        actorId: null,
+        subject: `worker:webhook:${connectorKey}`,
+        requestId: delivery.id,
+      },
+      async (transaction) => {
+        const lease = await sql<{ id: string }>`select id from integrations.webhook_deliveries
+          where id = ${delivery.id}::uuid and state = 'PROCESSING' and claimed_by = ${this.workerId}
+          for update`.execute(transaction);
+        if (!lease.rows[0]) return;
+        const occurredAt = event.occurredAt ?? delivery.received_at.toISOString();
+        const shipment = await sql<{
+          id: string;
+          store_id: string;
+          status: string;
+          last_tracking_at: Date | null;
+        }>`
+          select shipment.id, shipment.store_id, shipment.status, shipment.last_tracking_at
+          from shipping.shipments as shipment
+          join shipping.carrier_accounts as account
+            on account.tenant_id = shipment.tenant_id
+           and account.id = shipment.carrier_account_id
+          where account.connection_id = ${delivery.connection_id}::uuid
+            and (
+              shipment.tracking_number = ${event.trackingNumber}
+              or exists (
+                select 1 from shipping.provider_references as reference
+                where reference.tenant_id = shipment.tenant_id
+                  and reference.carrier_account_id = account.id
+                  and reference.entity_type = 'SHIPMENT'
+                  and reference.canonical_id = shipment.id
+                  and reference.external_id = ${event.externalShipmentId ?? ''}
+                  and reference.state = 'ACTIVE'
+              )
+            )
+          order by shipment.created_at desc
+          limit 1
+          for update of shipment`.execute(transaction);
+        const matched = shipment.rows[0];
+        let applied = false;
+        if (matched) {
+          const eventType = event.status === 'HANDED_OVER' ? 'PICKED_UP' : event.status;
+          const inserted = await sql<{ id: string }>`
+            insert into shipping.tracking_events (
+              tenant_id, store_id, shipment_id, event_type, normalized_status,
+              raw_code, description, location_name, country_code, occurred_at,
+              source_type, external_event_id, dedupe_key, data
+            ) values (
+              ${delivery.tenant_id}::uuid, ${matched.store_id}::uuid, ${matched.id}::uuid,
+              ${eventType}, ${event.status}, ${event.rawCode ?? null},
+              ${event.description ?? null}, ${event.locationName ?? null},
+              ${event.countryCode ?? null}, ${occurredAt}::timestamptz, 'INTEGRATION',
+              ${event.externalShipmentId ?? null}, ${event.dedupeKey.slice(0, 300)},
+              ${JSON.stringify({ provider: event.provider, trackingNumber: event.trackingNumber })}::jsonb
+            )
+            on conflict (tenant_id, shipment_id, dedupe_key) do nothing
+            returning id`.execute(transaction);
+          applied = Boolean(inserted.rows[0]);
+          if (applied) {
+            const isNewest =
+              !matched.last_tracking_at ||
+              new Date(occurredAt).getTime() >= matched.last_tracking_at.getTime();
+            const terminal = ['DELIVERED', 'RETURNED', 'CANCELLED'].includes(matched.status);
+            const advance = isNewest && (!terminal || matched.status === event.status);
+            await sql`
+              update shipping.shipments
+              set status = case when ${advance} then ${event.status} else status end,
+                  last_tracking_at = greatest(coalesce(last_tracking_at, ${occurredAt}::timestamptz), ${occurredAt}::timestamptz),
+                  delivered_at = case
+                    when ${advance} and ${event.status} = 'DELIVERED'
+                      then coalesce(delivered_at, ${occurredAt}::timestamptz)
+                    else delivered_at end,
+                  updated_at = now()
+              where id = ${matched.id}::uuid`.execute(transaction);
+            await sql`
+              insert into shipping.shipment_timeline (
+                tenant_id, store_id, shipment_id, event_type, actor_type, data, occurred_at
+              ) values (
+                ${delivery.tenant_id}::uuid, ${matched.store_id}::uuid, ${matched.id}::uuid,
+                'shipping.tracking.recorded', 'INTEGRATION',
+                ${JSON.stringify({ status: event.status, trackingNumber: event.trackingNumber })}::jsonb,
+                ${occurredAt}::timestamptz
+              )`.execute(transaction);
+          }
+        }
+        await sql`insert into platform.outbox_events (
+          tenant_id, event_type, source, correlation_id, causation_id, actor_type,
+          resource_type, resource_id, data, dedupe_key
+        ) values (
+          ${delivery.tenant_id}::uuid, 'shipping.tracking.event_received',
+          'carrier-webhook-worker', ${delivery.id}, ${delivery.id}, 'INTEGRATION',
+          'shipping.shipment', ${matched?.id ?? event.trackingNumber},
+          ${JSON.stringify({
+            connectionId: delivery.connection_id,
+            event,
+            matchedShipmentId: matched?.id ?? null,
+            applied,
+          })}::jsonb,
+          ${`carrier-tracking:${delivery.connection_id}:${event.dedupeKey}`}
+        ) on conflict (tenant_id, dedupe_key) where dedupe_key is not null do nothing`.execute(
+          transaction,
+        );
+        await sql`update integrations.webhook_deliveries
+          set state = 'PROCESSED', processed_at = now(), normalized_event = ${JSON.stringify(envelope)}::jsonb,
+              last_error = null, claimed_at = null, claimed_by = null
+          where id = ${delivery.id}::uuid and state = 'PROCESSING' and claimed_by = ${this.workerId}`.execute(
+          transaction,
+        );
+      },
+    );
+  }
+
+  /**
+   * Applies a canonical payment status event (increment 5, hosted
+   * checkout only — no card data) to the payment matched through
+   * commerce.provider_mappings for this connection. Unmatched events
+   * are recorded as a deduped outbox event for reconciliation.
+   */
+  private async persistPaymentEvent(
+    delivery: ClaimedWebhookDelivery,
+    connectorKey: string,
+    envelope: WebhookEnvelope,
+    event: NonNullable<ReturnType<typeof parsePaymentStatusEvent>>,
+  ): Promise<void> {
+    await withTenantTransaction(
+      this.database,
+      {
+        tenantId: delivery.tenant_id,
+        actorId: null,
+        subject: `worker:webhook:${connectorKey}`,
+        requestId: delivery.id,
+      },
+      async (transaction) => {
+        const lease = await sql<{ id: string }>`select id from integrations.webhook_deliveries
+          where id = ${delivery.id}::uuid and state = 'PROCESSING' and claimed_by = ${this.workerId}
+          for update`.execute(transaction);
+        if (!lease.rows[0]) return;
+        const occurredAt = event.occurredAt ?? delivery.received_at.toISOString();
+        const payment = await sql<{ id: string; store_id: string; order_id: string }>`
+          select payment.id, payment.store_id, payment.order_id
+          from commerce.payments as payment
+          join commerce.provider_mappings as mapping
+            on mapping.tenant_id = payment.tenant_id
+           and mapping.entity_type = 'PAYMENT'
+           and mapping.canonical_id = payment.id
+          where mapping.connection_id = ${delivery.connection_id}::uuid
+            and mapping.external_id = ${event.externalPaymentId}
+            and mapping.state = 'ACTIVE'
+          limit 1
+          for update of payment`.execute(transaction);
+        const matched = payment.rows[0];
+        if (matched) {
+          await sql`
+            update commerce.payments
+            set status = ${event.status},
+                amount_minor = coalesce(${event.amountMinor ?? null}::bigint, amount_minor),
+                currency = coalesce(${event.currency ?? null}, currency),
+                processed_at = case
+                  when ${event.status} in ('CAPTURED', 'REFUNDED', 'PARTIALLY_REFUNDED')
+                    then coalesce(processed_at, ${occurredAt}::timestamptz)
+                  else processed_at end,
+                metadata = metadata || ${JSON.stringify({ lastStatusEventAt: occurredAt })}::jsonb,
+                updated_at = now()
+            where id = ${matched.id}::uuid`.execute(transaction);
+          const financialStatus =
+            event.status === 'CAPTURED'
+              ? 'PAID'
+              : event.status === 'REFUNDED'
+                ? 'REFUNDED'
+                : event.status === 'PARTIALLY_REFUNDED'
+                  ? 'PARTIALLY_REFUNDED'
+                  : event.status === 'VOIDED'
+                    ? 'VOIDED'
+                    : event.status === 'AUTHORIZED'
+                      ? 'AUTHORIZED'
+                      : null;
+          if (financialStatus) {
+            await sql`
+              update commerce.orders
+              set financial_status = ${financialStatus}, updated_at = now()
+              where id = ${matched.order_id}::uuid
+                and financial_status not in ('REFUNDED')
+                and (${financialStatus} in ('REFUNDED', 'PARTIALLY_REFUNDED')
+                     or financial_status in ('PENDING', 'AUTHORIZED'))`.execute(transaction);
+          }
+          await sql`
+            insert into commerce.order_timeline (
+              tenant_id, store_id, order_id, event_type, actor_type, data, occurred_at
+            ) values (
+              ${delivery.tenant_id}::uuid, ${matched.store_id}::uuid, ${matched.order_id}::uuid,
+              'commerce.payment.status_recorded', 'INTEGRATION',
+              ${JSON.stringify({ paymentId: matched.id, status: event.status })}::jsonb,
+              ${occurredAt}::timestamptz
+            )`.execute(transaction);
+        }
+        await sql`insert into platform.outbox_events (
+          tenant_id, event_type, source, correlation_id, causation_id, actor_type,
+          resource_type, resource_id, data, dedupe_key
+        ) values (
+          ${delivery.tenant_id}::uuid, 'payment.status.event_received',
+          'payment-webhook-worker', ${delivery.id}, ${delivery.id}, 'INTEGRATION',
+          'commerce.payment', ${matched?.id ?? event.externalPaymentId},
+          ${JSON.stringify({
+            connectionId: delivery.connection_id,
+            event,
+            matchedPaymentId: matched?.id ?? null,
+          })}::jsonb,
+          ${`payment-status:${delivery.connection_id}:${event.dedupeKey}`}
+        ) on conflict (tenant_id, dedupe_key) where dedupe_key is not null do nothing`.execute(
+          transaction,
+        );
+        await sql`update integrations.webhook_deliveries
+          set state = 'PROCESSED', processed_at = now(), normalized_event = ${JSON.stringify(envelope)}::jsonb,
+              last_error = null, claimed_at = null, claimed_by = null
+          where id = ${delivery.id}::uuid and state = 'PROCESSING' and claimed_by = ${this.workerId}`.execute(
+          transaction,
+        );
       },
     );
   }

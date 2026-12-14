@@ -12,7 +12,7 @@ import {
 } from '@platform/database';
 import { z } from 'zod';
 
-const uuidSchema = z.string().uuid();
+const uuidSchema = z.guid();
 const currencySchema = z.string().regex(/^[A-Z]{3}$/u);
 const reasonCodeSchema = z.string().regex(/^[A-Z][A-Z0-9_]{1,63}$/u);
 const policyInputSchema = z.object({
@@ -304,6 +304,7 @@ export class ReturnsService {
         permission: 'returns.create',
         risk: 'MEDIUM',
         resource: () => ({ type: 'returns.request', id: requestId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'returns.request.created',
           data: () => ({ requestId, orderId: validated.orderId, kind: validated.kind }),

@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { enumLabel } from '../../i18n/enums';
+import { formatMoneyMinor, type Locale } from '../../i18n/locale';
+import type { MessageKey } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import {
   EmptyState,
   PageHeader,
@@ -10,7 +14,18 @@ import {
 import { createReturnRequest } from '../actions';
 import { platformRequest } from '../platform-api';
 
-export const metadata: Metadata = { title: 'Create Return | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('returns.newTitle')} | ${t('shell.brand')}` };
+}
+
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  failed: 'common.message.failed',
+  waiting_approval: 'common.message.waitingApproval',
+};
 export const dynamic = 'force-dynamic';
 
 interface OrderList {
@@ -54,11 +69,13 @@ interface PageProps {
 
 export default async function NewReturnPage({ searchParams }: PageProps) {
   const { orderId, message } = await searchParams;
+  const { locale, t } = await getTranslations();
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const orders = await platformRequest<OrderList>('/v1/commerce/orders?limit=100');
   if (orders.kind !== 'success') {
     return (
       <PageShell>
-        <EmptyState title="Orders are unavailable" description={failure(orders)} />
+        <EmptyState title={t('returns.ordersUnavailableTitle')} description={t(failure(orders))} />
       </PageShell>
     );
   }
@@ -75,18 +92,18 @@ export default async function NewReturnPage({ searchParams }: PageProps) {
     <PageShell aria-labelledby="new-return-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="RETURNS"
-          title={<span id="new-return-title">Create return or exchange</span>}
-          description="Select a canonical order, then choose the exact order line and quantity. Eligibility is revalidated by the API at submission time."
+          eyebrow={t('returns.newEyebrow')}
+          title={<span id="new-return-title">{t('returns.newHeading')}</span>}
+          description={t('returns.newIntro')}
           actions={
             <a className="ds-button ds-button--secondary" href="/returns">
-              Back to returns
+              {t('returns.backToReturns')}
             </a>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
@@ -94,40 +111,50 @@ export default async function NewReturnPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">STEP 1</p>
-                <h2>Select order</h2>
+                <p className="ds-eyebrow">{t('returns.step1Eyebrow')}</p>
+                <h2>{t('returns.selectOrderHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Confirmed / closed only</StatusBadge>
+              <StatusBadge tone="info">{t('returns.confirmedClosedOnly')}</StatusBadge>
             </div>
             {eligibleOrders.length ? (
               <div className="identity-table-wrap">
                 <table className="identity-table">
                   <thead>
                     <tr>
-                      <th>Order</th>
-                      <th>Status</th>
-                      <th>Financial</th>
-                      <th>Fulfillment</th>
-                      <th>Total</th>
-                      <th>Action</th>
+                      <th>{t('common.order')}</th>
+                      <th>{t('common.status')}</th>
+                      <th>{t('returns.column.financial')}</th>
+                      <th>{t('returns.column.fulfillment')}</th>
+                      <th>{t('returns.column.total')}</th>
+                      <th>{t('common.action')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {eligibleOrders.map((order) => (
                       <tr key={order.id}>
-                        <td data-label="Order">{order.orderNumber}</td>
-                        <td data-label="Status">
-                          <StatusBadge tone="success">{order.status}</StatusBadge>
+                        <td data-label={t('common.order')}>
+                          <bdi>{order.orderNumber}</bdi>
                         </td>
-                        <td data-label="Financial">{order.financialStatus}</td>
-                        <td data-label="Fulfillment">{order.fulfillmentStatus}</td>
-                        <td data-label="Total">{money(order.totalMinor, order.currency)}</td>
-                        <td data-label="Action">
+                        <td data-label={t('common.status')}>
+                          <StatusBadge tone="success">
+                            {enumLabel(locale, 'orderStatus', order.status)}
+                          </StatusBadge>
+                        </td>
+                        <td data-label={t('returns.column.financial')}>
+                          {enumLabel(locale, 'financialStatus', order.financialStatus)}
+                        </td>
+                        <td data-label={t('returns.column.fulfillment')}>
+                          {enumLabel(locale, 'fulfillmentStatus', order.fulfillmentStatus)}
+                        </td>
+                        <td data-label={t('returns.column.total')}>
+                          {money(locale, order.totalMinor, order.currency)}
+                        </td>
+                        <td data-label={t('common.action')}>
                           <a
                             className="ds-button ds-button--secondary"
                             href={`/returns/new?orderId=${encodeURIComponent(order.id)}`}
                           >
-                            Select
+                            {t('common.select')}
                           </a>
                         </td>
                       </tr>
@@ -137,14 +164,14 @@ export default async function NewReturnPage({ searchParams }: PageProps) {
               </div>
             ) : (
               <EmptyState
-                title="No eligible orders"
-                description="A return request can be opened only for a confirmed or closed order."
+                title={t('returns.noEligibleTitle')}
+                description={t('returns.noEligibleDescription')}
               />
             )}
           </Stack>
         </SurfaceCard>
 
-        {selected ? <SelectedOrder result={selected} /> : null}
+        {selected ? <SelectedOrder result={selected} locale={locale} t={t} /> : null}
       </Stack>
     </PageShell>
   );
@@ -152,13 +179,17 @@ export default async function NewReturnPage({ searchParams }: PageProps) {
 
 function SelectedOrder({
   result,
+  locale,
+  t,
 }: {
   result: Awaited<ReturnType<typeof platformRequest<OrderDetailResponse>>>;
+  locale: Locale;
+  t: (key: MessageKey, params?: Record<string, string | number>) => string;
 }) {
   if (result.kind !== 'success') {
     return (
       <SurfaceCard>
-        <EmptyState title="Order could not be loaded" description={failure(result)} />
+        <EmptyState title={t('returns.orderLoadFailedTitle')} description={t(failure(result))} />
       </SurfaceCard>
     );
   }
@@ -168,37 +199,43 @@ function SelectedOrder({
       <Stack>
         <div className="identity-section-heading">
           <div>
-            <p className="ds-eyebrow">STEP 2</p>
-            <h2>{order.orderNumber}</h2>
+            <p className="ds-eyebrow">{t('returns.step2Eyebrow')}</p>
+            <h2>
+              <bdi>{order.orderNumber}</bdi>
+            </h2>
           </div>
-          <StatusBadge tone="success">{order.status}</StatusBadge>
+          <StatusBadge tone="success">{enumLabel(locale, 'orderStatus', order.status)}</StatusBadge>
         </div>
         <form action={createReturnRequest} className="identity-form">
           <input type="hidden" name="storeId" value={order.storeId} />
           <input type="hidden" name="orderId" value={order.id} />
           <div className="identity-form-grid">
             <div className="identity-field">
-              <label htmlFor="return-kind">Resolution type</label>
+              <label htmlFor="return-kind">{t('returns.resolutionType')}</label>
               <select id="return-kind" name="kind" defaultValue="RETURN" required>
-                <option value="RETURN">Return / refund</option>
-                <option value="EXCHANGE">Exchange</option>
+                <option value="RETURN">{t('returns.returnRefund')}</option>
+                <option value="EXCHANGE">{t('returns.exchange')}</option>
               </select>
             </div>
             <div className="identity-field">
-              <label htmlFor="return-line">Order line</label>
+              <label htmlFor="return-line">{t('returns.orderLine')}</label>
               <select id="return-line" name="orderLineId" required defaultValue="">
                 <option value="" disabled>
-                  Select item
+                  {t('returns.selectItem')}
                 </option>
                 {order.lines.map((line) => (
                   <option key={line.id} value={line.id}>
-                    {line.title} · qty {line.quantity} · {money(line.totalMinor, order.currency)}
+                    {t('returns.lineOption', {
+                      title: line.title,
+                      quantity: line.quantity,
+                      amount: money(locale, line.totalMinor, order.currency),
+                    })}
                   </option>
                 ))}
               </select>
             </div>
             <div className="identity-field">
-              <label htmlFor="return-quantity">Quantity</label>
+              <label htmlFor="return-quantity">{t('returns.quantity')}</label>
               <input
                 id="return-quantity"
                 name="quantity"
@@ -209,7 +246,7 @@ function SelectedOrder({
               />
             </div>
             <div className="identity-field">
-              <label htmlFor="return-reason">Reason code</label>
+              <label htmlFor="return-reason">{t('returns.reasonCode')}</label>
               <input
                 id="return-reason"
                 name="reasonCode"
@@ -219,24 +256,21 @@ function SelectedOrder({
               />
             </div>
             <div className="identity-field">
-              <label htmlFor="exchange-variant">Replacement variant ID</label>
+              <label htmlFor="exchange-variant">{t('returns.replacementVariantId')}</label>
               <input
                 id="exchange-variant"
                 name="exchangeVariantId"
-                placeholder="Required only for exchange"
+                placeholder={t('returns.replacementVariantPlaceholder')}
               />
             </div>
           </div>
           <div className="identity-field">
-            <label htmlFor="return-note">Customer note</label>
+            <label htmlFor="return-note">{t('returns.customerNote')}</label>
             <textarea id="return-note" name="customerNote" rows={3} maxLength={4000} />
           </div>
-          <div className="identity-callout">
-            For exchanges, the replacement variant must belong to this store and be active. The API
-            also prevents cumulative return quantities from exceeding the original order line.
-          </div>
+          <div className="identity-callout">{t('returns.newCallout')}</div>
           <button className="ds-button ds-button--primary" type="submit">
-            Create request
+            {t('returns.createRequest')}
           </button>
         </form>
       </Stack>
@@ -244,13 +278,13 @@ function SelectedOrder({
   );
 }
 
-function failure(result: { kind: string; detail?: string }) {
-  if (result.kind === 'authentication_required') return 'Sign in and select an organization.';
-  if (result.kind === 'configuration_error') return 'The server API is not configured.';
-  return result.detail ?? 'The platform API request failed.';
+function failure(result: { kind: string }): MessageKey {
+  if (result.kind === 'authentication_required') return 'common.message.signIn';
+  if (result.kind === 'configuration_error') return 'common.message.notConfigured';
+  return 'common.message.failed';
 }
 
-function money(minor: string, currency: string) {
-  const amount = Number(minor) / 100;
-  return `${currency} ${Number.isFinite(amount) ? amount.toFixed(2) : minor}`;
+function money(locale: Locale, minor: string, currency: string) {
+  const amount = Number(minor);
+  return Number.isFinite(amount) && currency ? formatMoneyMinor(locale, amount, currency) : minor;
 }

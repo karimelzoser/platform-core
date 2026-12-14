@@ -89,7 +89,7 @@ test.describe('Shipping disposable development preview', () => {
     await expect(page.getByText('Cairo Metro', { exact: true }).first()).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    await page.getByRole('button', { name: 'العربية · RTL' }).click();
+    await page.getByRole('button', { name: 'العربية' }).click();
     await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
     await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
     await assertNoHorizontalOverflow(page);
@@ -99,7 +99,7 @@ test.describe('Shipping disposable development preview', () => {
       path: screenshot,
       contentType: 'image/png',
     });
-    await page.getByRole('button', { name: 'English · LTR' }).click();
+    await page.getByRole('button', { name: 'English' }).click();
     await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
 
     await context.close();
@@ -164,7 +164,7 @@ async function assertResponsiveAndRtl(page: Page, testInfo: TestInfo) {
   await expect(page.getByText('DEV-PREVIEW-1001', { exact: true }).first()).toBeVisible();
   await assertNoHorizontalOverflow(page);
   await assertShippingTableFits(page);
-  await page.getByRole('button', { name: 'العربية · RTL' }).click();
+  await page.getByRole('button', { name: 'العربية' }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   await assertNoHorizontalOverflow(page);
@@ -172,7 +172,7 @@ async function assertResponsiveAndRtl(page: Page, testInfo: TestInfo) {
   const screenshot = testInfo.outputPath('shipping-mobile-rtl.png');
   await page.screenshot({ path: screenshot, fullPage: true });
   await testInfo.attach('shipping-mobile-rtl', { path: screenshot, contentType: 'image/png' });
-  await page.getByRole('button', { name: 'English · LTR' }).click();
+  await page.getByRole('button', { name: 'English' }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
 }
 

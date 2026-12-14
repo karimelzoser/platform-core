@@ -433,3 +433,87 @@ Track bounded metrics such as:
 
 Simulation itself may be metered later if commercially relevant, but cost records
 must never imply a real provider side effect occurred when it did not.
+
+## Implemented increment (2026-12-14, slice 11)
+
+First production-shaped foundation, migration `0052_configuration_compiler.sql`:
+
+- Allowlisted typed kinds only, strict schemas, no arbitrary JSON patching:
+  `business_profile` (`onboarding.business_profile.update`),
+  `organization_profile` (`identity.organization.update`), and
+  `automation_draft` (`automation.automation.update`, draft only — the live
+  published version is untouched until the separate HIGH publish). These
+  canonical commands are MEDIUM risk, so the single HIGH bundle-apply
+  approval is the only gate. Surfaces whose canonical command is itself
+  HIGH/CRITICAL (returns/recovery policies, SLA policies, automation
+  publish, role templates, MFA policy) are excluded until an
+  approval-delegation design exists; they must not be smuggled in as direct
+  table writes.
+- Pure compiler (`apps/api/src/configuration-compiler.ts`): normalize →
+  compile to canonical-command steps → validate (duplicates, contradictory
+  timezone/locale, automation definition validity) → plain-words diff
+  against current tenant state → plan digest over compiler version +
+  normalized items + step inputs.
+- Immutable blueprint/bundle versions (identity guard triggers, tenant FKs,
+  FORCE RLS, one APPLIED bundle per tenant, append-only apply attempts).
+  Bundles with validation errors save as DRAFT and cannot apply.
+- Apply is HIGH (`configuration.apply`), digest-bound
+  (`{bundleId, version, planDigest}` in the approval input), and runs steps
+  only through the canonical owning services with deterministic per-step
+  idempotency keys (bundle + plan digest + step), so retrying a FAILED
+  apply replays finished steps. A failed step stops the plan, records
+  per-step outcomes, and marks the bundle FAILED — partial application is
+  truthful, never reported as applied.
+- Rollback creates a new bundle version carrying a SUPERSEDED bundle's exact
+  items/plan and applies it through the same approval + commands; kinds
+  absent from the rollback target stay as they are and are stated plainly.
+- API `/v1/configuration` (list, bundle detail with live diff + history,
+  compile preview, blueprints, bundles, apply, rollback) and plain
+  `/configuration` UI with the waiting-state approval pattern.
+
+Remaining for workstream 5: HIGH-surface approval delegation and more kinds
+(SLA, returns/recovery policies, templates, roles, commerce/shipping
+settings), questionnaire/blueprint parameterization from business profile,
+capability/integration validation, deprecate-blueprint command, bundle
+edit-as-new-version UX, simulation (workstream 6), EN/AR copy closure, and
+exact-head CI (migration/RLS/lifecycle/browser) evidence.
+
+## Simulation implemented increment (2026-12-14, slice 12, workstream 6)
+
+Side-effect-free apply-plan preview, no migration, nothing persisted:
+
+- `POST /v1/configuration/simulate` (`configuration.read`, no idempotency
+  key — previewing creates nothing) takes exactly one source — raw `items`,
+  a saved `bundleId`, or a `blueprintId` — plus an optional synthetic
+  `currentState` snapshot; without a snapshot it compares against current
+  tenant state read with SELECTs only. The service never calls the command
+  executor: no bundle/blueprint row, audit record, outbox event, usage unit
+  or approval request is created by previewing.
+- The pure simulator (`apps/api/src/configuration-simulation.ts`) runs the
+  same `compileConfiguration`/`diffConfiguration` as apply (no forked
+  logic) and walks the compiled steps in apply order through the same
+  gates in the same order: validation errors block, a bundle that is not
+  VALIDATED/FAILED (or a deprecated blueprint) cannot apply, the applier
+  must hold every step permission, apply is HIGH and approval-bound to the
+  plan digest, and the first failing step (e.g. a missing automation)
+  stops the plan with later steps `not_attempted`. Each step carries its
+  plain-words would-change diff, estimated effect and status
+  (`would_apply`/`would_fail`/`not_attempted`/`blocked`).
+- Synthetic snapshots are validated by the compiler itself (profiles and
+  automations are compiled as configuration items), so a snapshot cannot
+  describe a state the real surfaces could not hold.
+- Deterministic: same items + same snapshot + same permissions produce the
+  same trace and `traceDigest` (over plan digest, source, snapshot, gates
+  and step outcomes). Tests assert step/diff parity with the compiler,
+  gate ordering, missing-step sequencing, and zero command execution at
+  the service layer.
+- UI: "Preview — test only, nothing changes" on the configuration page —
+  beside Save on the new-version and save-as-blueprint forms (previews the
+  unsaved fields), on a saved version's detail, and per blueprint — renders
+  the plain-words trace inline.
+
+Remaining for workstream 6: simulation evidence persistence (deliberately
+not stored in this increment — the trace is returned only), blueprint
+simulation scenarios, AI/tool planning boundary in traces, estimated
+provider/AI cost, EN/AR copy closure, and exact-head CI (RLS/browser)
+evidence.

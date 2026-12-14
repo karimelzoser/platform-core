@@ -1,34 +1,35 @@
 'use client';
 
 import { useActionState } from 'react';
+import { useTranslations } from '../i18n/client';
+import { enumLabel } from '../i18n/enums';
 import { requestSlaPolicy, type TicketActionState } from './actions';
 
 const initialState: TicketActionState = {};
 
 export function SlaPolicyRequestForm() {
+  const { locale, t } = useTranslations();
   const [state, action] = useActionState(requestSlaPolicy, initialState);
   return (
     <section className="customer-card" aria-labelledby="sla-policy-heading">
-      <h2 id="sla-policy-heading">Request SLA policy</h2>
-      <p className="muted">
-        Creating an SLA policy requires approval from another authorized member.
-      </p>
+      <h2 id="sla-policy-heading">{t('tickets.requestPolicyTitle')}</h2>
+      <p className="muted">{t('tickets.requestPolicyDescription')}</p>
       <form action={action} className="customer-form">
         <label>
-          Policy name
+          {t('tickets.policyName')}
           <input name="name" maxLength={120} required />
         </label>
         <label>
-          Priority
+          {t('common.priority')}
           <select name="priority" defaultValue="NORMAL">
-            <option value="LOW">LOW</option>
-            <option value="NORMAL">NORMAL</option>
-            <option value="HIGH">HIGH</option>
-            <option value="URGENT">URGENT</option>
+            <option value="LOW">{enumLabel(locale, 'priority', 'LOW')}</option>
+            <option value="NORMAL">{enumLabel(locale, 'priority', 'NORMAL')}</option>
+            <option value="HIGH">{enumLabel(locale, 'priority', 'HIGH')}</option>
+            <option value="URGENT">{enumLabel(locale, 'priority', 'URGENT')}</option>
           </select>
         </label>
         <label>
-          First response minutes
+          {t('tickets.firstResponseMinutes')}
           <input
             name="firstResponseMinutes"
             type="number"
@@ -39,7 +40,7 @@ export function SlaPolicyRequestForm() {
           />
         </label>
         <label>
-          Resolution minutes
+          {t('tickets.resolutionMinutes')}
           <input
             name="resolutionMinutes"
             type="number"
@@ -50,11 +51,11 @@ export function SlaPolicyRequestForm() {
           />
         </label>
         <label>
-          Escalation minutes after breach (optional)
+          {t('tickets.escalationMinutes')}
           <input name="escalationMinutes" type="number" min="1" max="43200" />
         </label>
         <button className="action" type="submit">
-          Request approval
+          {t('tickets.requestApproval')}
         </button>
         {state.error ? (
           <p className="form-error" role="alert">
@@ -63,7 +64,7 @@ export function SlaPolicyRequestForm() {
         ) : null}
         {state.completed ? (
           <p className="merge-success" role="status">
-            Approval request recorded.
+            {t('tickets.approvalRecorded')}
           </p>
         ) : null}
       </form>

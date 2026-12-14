@@ -1,12 +1,32 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { identityRequest, resultMessage } from '../identity-api';
+import {
+  approvalActionState,
+  type ApprovalActionMessages,
+  type ApprovalActionState,
+} from '../approval-action-state';
+import { identityRequest } from '../identity-api';
+import { translate } from '../i18n/messages';
+import { getLocale } from '../i18n/server';
+
+/*
+ * Redirect notices carry codes the page translates in the request locale;
+ * raw API detail is never echoed. Approval errors return catalog strings
+ * in the request locale.
+ */
+function noticeCode(result: { kind: string }, success: string): string {
+  if (result.kind === 'success') return success;
+  if (result.kind === 'authentication_required') return 'sign_in';
+  if (result.kind === 'configuration_error') return 'not_configured';
+  if (result.kind === 'approval_required') return 'waiting_approval';
+  return 'failed';
+}
 
 export async function updateProfile(formData: FormData): Promise<void> {
   const locale = required(formData, 'locale');
   const timezone = required(formData, 'timezone');
-  if (!locale || !timezone) redirectWith('Locale and timezone are required.');
+  if (!locale || !timezone) redirectWith('locale_timezone_required');
 
   const result = await identityRequest('/v1/identity/profile', {
     method: 'POST',
@@ -18,15 +38,14 @@ export async function updateProfile(formData: FormData): Promise<void> {
       timezone,
     },
   });
-  redirectWith(result.kind === 'success' ? 'Profile updated.' : resultMessage(result));
+  redirectWith(noticeCode(result, 'profile_updated'));
 }
 
 export async function updateOrganization(formData: FormData): Promise<void> {
   const name = required(formData, 'name');
   const locale = required(formData, 'locale');
   const timezone = required(formData, 'timezone');
-  if (!name || !locale || !timezone)
-    redirectWith('Organization name, locale, and timezone are required.');
+  if (!name || !locale || !timezone) redirectWith('organization_required');
 
   const result = await identityRequest('/v1/identity/organization', {
     method: 'POST',
@@ -40,14 +59,17 @@ export async function updateOrganization(formData: FormData): Promise<void> {
         : {}),
     },
   });
-  redirectWith(
-    result.kind === 'success' ? 'Organization settings updated.' : resultMessage(result),
-  );
+  redirectWith(noticeCode(result, 'organization_updated'));
 }
 
-export async function updateMfaPolicy(formData: FormData): Promise<void> {
+export async function updateMfaPolicy(
+  _state: ApprovalActionState,
+  formData: FormData,
+): Promise<ApprovalActionState> {
+  const locale = await getLocale();
   const mfaPolicy = required(formData, 'mfaPolicy');
-  if (!mfaPolicy) redirectWith('Choose an MFA policy.');
+  if (!mfaPolicy)
+    return { status: 'error', message: translate(locale, 'settings.error.chooseMfa') };
 
   const result = await identityRequest('/v1/identity/organization/mfa-policy', {
     method: 'POST',
@@ -55,11 +77,17 @@ export async function updateMfaPolicy(formData: FormData): Promise<void> {
     approvalId: optional(formData, 'approvalId'),
     body: { mfaPolicy },
   });
-  redirectWith(result.kind === 'success' ? 'MFA policy updated.' : resultMessage(result));
+  const messages: ApprovalActionMessages = {
+    waiting: translate(locale, 'approvalForm.waiting'),
+    signIn: translate(locale, 'approvalForm.error.signIn'),
+    notConfigured: translate(locale, 'approvalForm.error.notConfigured'),
+    failed: translate(locale, 'approvalForm.error.failed'),
+  };
+  return approvalActionState(result, translate(locale, 'settings.done.mfaUpdated'), messages);
 }
 
-function redirectWith(message: string): never {
-  redirect(`/settings?message=${encodeURIComponent(message)}`);
+function redirectWith(code: string): never {
+  redirect(`/settings?message=${code}`);
 }
 
 function required(formData: FormData, key: string): string | undefined {

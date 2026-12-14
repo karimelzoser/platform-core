@@ -111,7 +111,7 @@ export class WebhookSubscriptionProcessor {
           where subscription.id = ${subscription.id}::uuid
             and subscription.claimed_by = ${this.workerId}
             and connection.status in ('CONNECTED', 'DEGRADED')
-          for share`.execute(transaction);
+          for share of subscription, connection`.execute(transaction);
         const route = result.rows[0];
         if (!route?.reference)
           throw new Error('Webhook subscription has no dispatchable connection');

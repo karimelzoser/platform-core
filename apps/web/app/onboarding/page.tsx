@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
-import { identityRequest, resultMessage } from '../identity-api';
+import { identityRequest } from '../identity-api';
+import type { Locale } from '../i18n/locale';
+import { translate, translatePlural, type MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import {
   EmptyState,
   MetricCard,
@@ -11,7 +14,28 @@ import {
 } from '../ui-primitives';
 import { saveBusinessProfile, setOnboardingStep } from './actions';
 
-export const metadata: Metadata = { title: 'Onboarding | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('onboarding.title')} | ${t('shell.brand')}` };
+}
+
+/** Redirect notice codes from actions.ts -> catalog keys (never raw text). */
+const MESSAGE_KEYS = new Map<string, MessageKey>(
+  Object.entries({
+    organization_created: 'onboarding.message.organizationCreated',
+    profile_incomplete: 'onboarding.message.profileIncomplete',
+    profile_saved: 'onboarding.message.profileSaved',
+    invalid_step: 'onboarding.message.invalidStep',
+    team_deferred: 'onboarding.message.teamDeferred',
+    team_reopened: 'onboarding.message.teamReopened',
+    integration_deferred: 'onboarding.message.integrationDeferred',
+    integration_reopened: 'onboarding.message.integrationReopened',
+    sign_in: 'common.message.signIn',
+    not_configured: 'common.message.notConfigured',
+    waiting_approval: 'common.message.waitingApproval',
+    failed: 'common.message.failed',
+  }),
+);
 
 type VolumeBand = 'NONE' | '1_100' | '101_1000' | '1001_5000' | '5001_20000' | '20000_PLUS';
 type TeamStatus = 'PENDING' | 'INVITED' | 'SKIPPED' | 'COMPLETE';
@@ -65,40 +89,48 @@ interface PageProps {
   searchParams: Promise<{ message?: string }>;
 }
 
-const goals = [
-  ['SUPPORT_AUTOMATION', 'Customer support automation'],
-  ['ORDER_OPERATIONS', 'Order operations'],
-  ['RECOVERY', 'Revenue recovery'],
-  ['SALES_GROWTH', 'Sales growth'],
-  ['CAMPAIGNS', 'Campaigns'],
-  ['SHIPPING', 'Shipping operations'],
-  ['RETURNS', 'Returns & exchanges'],
-  ['ANALYTICS', 'Analytics & ROI'],
-  ['AI_OPERATORS', 'AI operators'],
-] as const;
+const goals: readonly [string, MessageKey][] = [
+  ['SUPPORT_AUTOMATION', 'onboarding.goal.supportAutomation'],
+  ['ORDER_OPERATIONS', 'onboarding.goal.orderOperations'],
+  ['RECOVERY', 'onboarding.goal.recovery'],
+  ['SALES_GROWTH', 'onboarding.goal.salesGrowth'],
+  ['CAMPAIGNS', 'onboarding.goal.campaigns'],
+  ['SHIPPING', 'onboarding.goal.shipping'],
+  ['RETURNS', 'onboarding.goal.returns'],
+  ['ANALYTICS', 'onboarding.goal.analytics'],
+  ['AI_OPERATORS', 'onboarding.goal.aiOperators'],
+];
 
-const volumeBands: readonly [VolumeBand, string][] = [
-  ['NONE', 'None yet'],
-  ['1_100', '1–100 / month'],
-  ['101_1000', '101–1,000 / month'],
-  ['1001_5000', '1,001–5,000 / month'],
-  ['5001_20000', '5,001–20,000 / month'],
-  ['20000_PLUS', '20,000+ / month'],
+const volumeBands: readonly [VolumeBand, MessageKey][] = [
+  ['NONE', 'onboarding.volume.none'],
+  ['1_100', 'onboarding.volume.1_100'],
+  ['101_1000', 'onboarding.volume.101_1000'],
+  ['1001_5000', 'onboarding.volume.1001_5000'],
+  ['5001_20000', 'onboarding.volume.5001_20000'],
+  ['20000_PLUS', 'onboarding.volume.20000_PLUS'],
 ];
 
 export default async function OnboardingPage({ searchParams }: PageProps) {
   const { message } = await searchParams;
+  const { locale, t } = await getTranslations();
+  const noticeKey = message ? MESSAGE_KEYS.get(message) : undefined;
   const result = await identityRequest<OnboardingState>('/v1/onboarding');
 
   if (result.kind !== 'success') {
     return (
       <PageShell>
         <EmptyState
-          title="Onboarding is unavailable"
-          description={resultMessage(result)}
+          title={t('onboarding.unavailableTitle')}
+          description={t(
+            result.kind === 'authentication_required'
+              ? 'common.message.signIn'
+              : result.kind === 'configuration_error'
+                ? 'common.message.notConfigured'
+                : 'common.message.failed',
+          )}
           action={
             <a className="ds-button ds-button--secondary" href="/organizations">
-              Organizations
+              {t('shell.nav.organizations')}
             </a>
           }
         />
@@ -108,55 +140,68 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
 
   const state = result.data;
   const profile = state.profile;
-  const currentStep = formatStep(state.progress.currentStep);
+  const currentStep = formatStep(locale, state.progress.currentStep);
 
   return (
     <PageShell aria-labelledby="onboarding-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="SELF-SERVICE ONBOARDING"
-          title={<span id="onboarding-title">Set up {state.organization.name}</span>}
-          description="Capture reusable business context, establish the initial team, and connect the first provider without creating a second source of truth or generating opaque workflows."
+          eyebrow={t('onboarding.eyebrow')}
+          title={
+            <span id="onboarding-title">
+              {t('onboarding.heading', { name: state.organization.name })}
+            </span>
+          }
+          description={t('onboarding.description')}
           actions={
             <>
               <a className="ds-button ds-button--secondary" href="/organizations">
-                Switch organization
+                {t('onboarding.switchOrganization')}
               </a>
               <a className="ds-button ds-button--secondary" href="/settings">
-                Organization settings
+                {t('onboarding.organizationSettings')}
               </a>
             </>
           }
         />
 
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
-        <div className="ds-metric-grid" aria-label="Onboarding progress">
+        <div className="ds-metric-grid" aria-label={t('onboarding.progressLabel')}>
           <MetricCard
-            label="Business profile"
-            value={state.progress.businessProfile}
-            detail={profile ? `${profile.countryCode} · ${profile.currencyCode}` : 'Required'}
+            label={t('onboarding.businessProfile')}
+            value={statusLabel(locale, state.progress.businessProfile)}
+            detail={
+              profile
+                ? `${profile.countryCode} · ${profile.currencyCode}`
+                : t('onboarding.required')
+            }
           />
           <MetricCard
-            label="Team"
-            value={statusLabel(state.progress.team)}
-            detail={`${String(state.progress.activeMemberCount)} active · ${String(
-              state.progress.pendingInvitationCount,
-            )} pending invite(s)`}
+            label={t('onboarding.team')}
+            value={statusLabel(locale, state.progress.team)}
+            detail={t('onboarding.teamMetricDetail', {
+              active: state.progress.activeMemberCount,
+              pending: state.progress.pendingInvitationCount,
+            })}
           />
           <MetricCard
-            label="Integration"
-            value={statusLabel(state.progress.integration)}
-            detail={integrationMetricDetail(state)}
+            label={t('onboarding.integration')}
+            value={statusLabel(locale, state.progress.integration)}
+            detail={t('onboarding.integrationMetricDetail', {
+              connected: state.progress.connectedConnectionCount,
+              degraded: state.progress.degradedConnectionCount,
+              actionRequired: state.progress.actionRequiredConnectionCount,
+            })}
           />
           <MetricCard
-            label="Current step"
+            label={t('onboarding.currentStep')}
             value={currentStep}
-            detail={state.progress.ready ? 'Workspace setup is ready' : 'Resume where you left off'}
+            detail={state.progress.ready ? t('onboarding.ready') : t('onboarding.resume')}
           />
         </div>
 
@@ -164,24 +209,20 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">STEP 1 · BUSINESS PROFILE</p>
-                <h2>Reusable business context</h2>
+                <p className="ds-eyebrow">{t('onboarding.step1Eyebrow')}</p>
+                <h2>{t('onboarding.profileTitle')}</h2>
               </div>
               <StatusBadge
                 tone={state.progress.businessProfile === 'COMPLETE' ? 'success' : 'warning'}
               >
-                {state.progress.businessProfile}
+                {statusLabel(locale, state.progress.businessProfile)}
               </StatusBadge>
             </div>
-            <p className="identity-muted">
-              This profile is canonical tenant configuration data for later configuration,
-              analytics, billing, AI routing, and operator setup. Saving it does not execute
-              provider actions or create automation workflows.
-            </p>
+            <p className="identity-muted">{t('onboarding.profileNote')}</p>
             <form action={saveBusinessProfile} className="identity-form">
               <div className="identity-form-grid">
                 <div className="identity-field">
-                  <label htmlFor="onboarding-country">Country code</label>
+                  <label htmlFor="onboarding-country">{t('onboarding.countryCode')}</label>
                   <input
                     id="onboarding-country"
                     name="countryCode"
@@ -192,11 +233,11 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
                     autoCapitalize="characters"
                     aria-describedby="onboarding-country-help"
                   />
-                  <small id="onboarding-country-help">ISO 3166-1 alpha-2, e.g. EG, SA, AE.</small>
+                  <small id="onboarding-country-help">{t('onboarding.countryHelp')}</small>
                 </div>
 
                 <div className="identity-field">
-                  <label htmlFor="onboarding-currency">Currency code</label>
+                  <label htmlFor="onboarding-currency">{t('onboarding.currencyCode')}</label>
                   <input
                     id="onboarding-currency"
                     name="currencyCode"
@@ -207,11 +248,11 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
                     autoCapitalize="characters"
                     aria-describedby="onboarding-currency-help"
                   />
-                  <small id="onboarding-currency-help">ISO 4217, e.g. EGP, SAR, AED, USD.</small>
+                  <small id="onboarding-currency-help">{t('onboarding.currencyHelp')}</small>
                 </div>
 
                 <div className="identity-field">
-                  <label htmlFor="onboarding-locale">Primary language</label>
+                  <label htmlFor="onboarding-locale">{t('onboarding.primaryLanguage')}</label>
                   <select
                     id="onboarding-locale"
                     name="locale"
@@ -223,7 +264,7 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
                 </div>
 
                 <div className="identity-field">
-                  <label htmlFor="onboarding-timezone">Timezone</label>
+                  <label htmlFor="onboarding-timezone">{t('onboarding.timezone')}</label>
                   <input
                     id="onboarding-timezone"
                     name="timezone"
@@ -245,58 +286,60 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
                 </div>
 
                 <div className="identity-field">
-                  <label htmlFor="onboarding-industry">Industry</label>
+                  <label htmlFor="onboarding-industry">{t('onboarding.industry')}</label>
                   <select
                     id="onboarding-industry"
                     name="industryCode"
                     defaultValue={profile ? profile.industryCode : 'ECOMMERCE'}
                   >
-                    <option value="ECOMMERCE">E-commerce</option>
-                    <option value="RETAIL">Retail</option>
-                    <option value="SERVICES">Services</option>
-                    <option value="REAL_ESTATE">Real estate</option>
-                    <option value="HEALTHCARE">Healthcare</option>
-                    <option value="EDUCATION">Education</option>
-                    <option value="HOSPITALITY">Hospitality</option>
-                    <option value="LOGISTICS">Logistics</option>
-                    <option value="MANUFACTURING">Manufacturing</option>
-                    <option value="WHOLESALE">Wholesale</option>
-                    <option value="OTHER">Other</option>
+                    <option value="ECOMMERCE">{t('onboarding.industry.ecommerce')}</option>
+                    <option value="RETAIL">{t('onboarding.industry.retail')}</option>
+                    <option value="SERVICES">{t('onboarding.industry.services')}</option>
+                    <option value="REAL_ESTATE">{t('onboarding.industry.realEstate')}</option>
+                    <option value="HEALTHCARE">{t('onboarding.industry.healthcare')}</option>
+                    <option value="EDUCATION">{t('onboarding.industry.education')}</option>
+                    <option value="HOSPITALITY">{t('onboarding.industry.hospitality')}</option>
+                    <option value="LOGISTICS">{t('onboarding.industry.logistics')}</option>
+                    <option value="MANUFACTURING">{t('onboarding.industry.manufacturing')}</option>
+                    <option value="WHOLESALE">{t('onboarding.industry.wholesale')}</option>
+                    <option value="OTHER">{t('onboarding.industry.other')}</option>
                   </select>
                 </div>
 
                 <div className="identity-field">
-                  <label htmlFor="onboarding-customer-model">Customer model</label>
+                  <label htmlFor="onboarding-customer-model">{t('onboarding.customerModel')}</label>
                   <select
                     id="onboarding-customer-model"
                     name="customerModel"
                     defaultValue={profile ? profile.customerModel : 'B2C'}
                   >
-                    <option value="B2C">B2C</option>
-                    <option value="B2B">B2B</option>
-                    <option value="HYBRID">B2B + B2C</option>
+                    <option value="B2C">{t('onboarding.customerModel.b2c')}</option>
+                    <option value="B2B">{t('onboarding.customerModel.b2b')}</option>
+                    <option value="HYBRID">{t('onboarding.customerModel.hybrid')}</option>
                   </select>
                 </div>
 
                 <div className="identity-field">
-                  <label htmlFor="onboarding-commerce-model">Commerce model</label>
+                  <label htmlFor="onboarding-commerce-model">{t('onboarding.commerceModel')}</label>
                   <select
                     id="onboarding-commerce-model"
                     name="commerceModel"
                     defaultValue={profile ? profile.commerceModel : 'ECOMMERCE'}
                   >
-                    <option value="ECOMMERCE">E-commerce</option>
-                    <option value="OMNICHANNEL">Omnichannel</option>
-                    <option value="SERVICES">Services</option>
-                    <option value="MARKETPLACE">Marketplace</option>
-                    <option value="WHOLESALE">Wholesale</option>
-                    <option value="HYBRID">Hybrid</option>
-                    <option value="OTHER">Other</option>
+                    <option value="ECOMMERCE">{t('onboarding.industry.ecommerce')}</option>
+                    <option value="OMNICHANNEL">{t('onboarding.commerce.omnichannel')}</option>
+                    <option value="SERVICES">{t('onboarding.industry.services')}</option>
+                    <option value="MARKETPLACE">{t('onboarding.commerce.marketplace')}</option>
+                    <option value="WHOLESALE">{t('onboarding.industry.wholesale')}</option>
+                    <option value="HYBRID">{t('onboarding.commerce.hybrid')}</option>
+                    <option value="OTHER">{t('onboarding.industry.other')}</option>
                   </select>
                 </div>
 
                 <div className="identity-field">
-                  <label htmlFor="onboarding-order-volume">Monthly order volume</label>
+                  <label htmlFor="onboarding-order-volume">
+                    {t('onboarding.monthlyOrderVolume')}
+                  </label>
                   <select
                     id="onboarding-order-volume"
                     name="monthlyOrderVolumeBand"
@@ -304,7 +347,7 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
                   >
                     {volumeBands.map(([value, label]) => (
                       <option key={value} value={value}>
-                        {label}
+                        {t(label)}
                       </option>
                     ))}
                   </select>
@@ -312,7 +355,7 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
 
                 <div className="identity-field">
                   <label htmlFor="onboarding-conversation-volume">
-                    Monthly conversation volume
+                    {t('onboarding.monthlyConversationVolume')}
                   </label>
                   <select
                     id="onboarding-conversation-volume"
@@ -321,7 +364,7 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
                   >
                     {volumeBands.map(([value, label]) => (
                       <option key={value} value={value}>
-                        {label}
+                        {t(label)}
                       </option>
                     ))}
                   </select>
@@ -329,7 +372,7 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
               </div>
 
               <fieldset className="identity-field">
-                <legend>Primary goals</legend>
+                <legend>{t('onboarding.primaryGoals')}</legend>
                 <div className="identity-role-editor-grid">
                   {goals.map(([value, label], index) => (
                     <label className="identity-role-card" key={value}>
@@ -339,14 +382,14 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
                         value={value}
                         defaultChecked={profile ? profile.goals.includes(value) : index === 0}
                       />{' '}
-                      <strong>{label}</strong>
+                      <strong>{t(label)}</strong>
                     </label>
                   ))}
                 </div>
               </fieldset>
 
               <button className="ds-button ds-button--primary" type="submit">
-                {profile ? 'Update business profile' : 'Save business profile'}
+                {profile ? t('onboarding.updateProfile') : t('onboarding.saveProfile')}
               </button>
             </form>
           </Stack>
@@ -356,28 +399,37 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">STEP 2 · TEAM</p>
-                <h2>Establish the initial team</h2>
+                <p className="ds-eyebrow">{t('onboarding.step2Eyebrow')}</p>
+                <h2>{t('onboarding.teamTitle')}</h2>
               </div>
               <StatusBadge tone={stepTone(state.progress.team)}>
-                {statusLabel(state.progress.team)}
+                {statusLabel(locale, state.progress.team)}
               </StatusBadge>
             </div>
-            <p className="identity-muted">{teamDescription(state.progress.team)}</p>
+            <p className="identity-muted">{teamDescription(locale, state.progress.team)}</p>
             <div className="identity-role-list">
               <StatusBadge tone="info">
-                {state.progress.activeMemberCount} active member(s)
+                {translatePlural(
+                  locale,
+                  'onboarding.activeMembers',
+                  state.progress.activeMemberCount,
+                )}
               </StatusBadge>
               <StatusBadge tone="neutral">
-                {state.progress.pendingInvitationCount} pending invitation(s)
+                {translatePlural(
+                  locale,
+                  'onboarding.pendingInvitations',
+                  state.progress.pendingInvitationCount,
+                )}
               </StatusBadge>
             </div>
             <div className="identity-section-heading">
               <a className="ds-button ds-button--primary" href="/team">
-                Open team & roles
+                {t('onboarding.openTeam')}
               </a>
               {state.progress.team === 'COMPLETE' ? null : (
                 <StepDisposition
+                  locale={locale}
                   step="TEAM"
                   status={state.progress.team === 'SKIPPED' ? 'PENDING' : 'SKIPPED'}
                 />
@@ -390,32 +442,37 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">STEP 3 · INTEGRATION</p>
-                <h2>Connect the first provider</h2>
+                <p className="ds-eyebrow">{t('onboarding.step3Eyebrow')}</p>
+                <h2>{t('onboarding.integrationTitle')}</h2>
               </div>
               <StatusBadge tone={stepTone(state.progress.integration)}>
-                {statusLabel(state.progress.integration)}
+                {statusLabel(locale, state.progress.integration)}
               </StatusBadge>
             </div>
-            <p className="identity-muted">{integrationDescription(state.progress.integration)}</p>
+            <p className="identity-muted">
+              {integrationDescription(locale, state.progress.integration)}
+            </p>
             <div className="identity-role-list">
               <StatusBadge tone="info">
-                {state.progress.connectedConnectionCount} connected
+                {t('onboarding.connectedCount', { count: state.progress.connectedConnectionCount })}
               </StatusBadge>
               <StatusBadge tone="neutral">
-                {state.progress.degradedConnectionCount} degraded
+                {t('onboarding.degradedCount', { count: state.progress.degradedConnectionCount })}
               </StatusBadge>
               <StatusBadge tone="neutral">
-                {state.progress.actionRequiredConnectionCount} action required
+                {t('onboarding.actionRequiredCount', {
+                  count: state.progress.actionRequiredConnectionCount,
+                })}
               </StatusBadge>
             </div>
             <div className="identity-section-heading">
               <a className="ds-button ds-button--primary" href="/integrations">
-                Open integrations
+                {t('onboarding.openIntegrations')}
               </a>
               {state.progress.integration === 'CONNECTED' ||
               state.progress.integration === 'DEGRADED' ? null : (
                 <StepDisposition
+                  locale={locale}
                   step="INTEGRATION"
                   status={state.progress.integration === 'SKIPPED' ? 'PENDING' : 'SKIPPED'}
                 />
@@ -428,26 +485,30 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">STEP 4 · READY</p>
+                <p className="ds-eyebrow">{t('onboarding.step4Eyebrow')}</p>
                 <h2>
-                  {state.progress.ready ? 'Workspace setup is ready' : 'Finish the required setup'}
+                  {state.progress.ready ? t('onboarding.ready') : t('onboarding.finishSetup')}
                 </h2>
               </div>
               <StatusBadge tone={state.progress.ready ? 'success' : 'warning'}>
-                {state.progress.ready ? 'READY' : 'IN PROGRESS'}
+                {state.progress.ready
+                  ? t('onboarding.readyBadge')
+                  : t('onboarding.inProgressBadge')}
               </StatusBadge>
             </div>
             <p className="identity-muted">
               {state.progress.ready
-                ? 'The reusable business profile is saved and every remaining setup step is complete, operationally usable, or explicitly deferred.'
-                : `Resume ${formatStep(state.progress.currentStep)} to finish onboarding.`}
+                ? t('onboarding.readyNote')
+                : t('onboarding.resumeStep', {
+                    step: formatStep(locale, state.progress.currentStep),
+                  })}
             </p>
             <div className="identity-section-heading">
               <a className="ds-button ds-button--primary" href="/customers">
-                Continue to workspace
+                {t('onboarding.continueWorkspace')}
               </a>
               <a className="ds-button ds-button--secondary" href="/settings">
-                Review settings
+                {t('onboarding.reviewSettings')}
               </a>
             </div>
           </Stack>
@@ -458,9 +519,11 @@ export default async function OnboardingPage({ searchParams }: PageProps) {
 }
 
 function StepDisposition({
+  locale,
   step,
   status,
 }: {
+  locale: Locale;
   step: 'TEAM' | 'INTEGRATION';
   status: 'PENDING' | 'SKIPPED';
 }) {
@@ -469,7 +532,9 @@ function StepDisposition({
       <input type="hidden" name="step" value={step} />
       <input type="hidden" name="status" value={status} />
       <button className="ds-button ds-button--secondary" type="submit">
-        {status === 'SKIPPED' ? 'Defer for now' : 'Reopen step'}
+        {status === 'SKIPPED'
+          ? translate(locale, 'onboarding.defer')
+          : translate(locale, 'onboarding.reopenStep')}
       </button>
     </form>
   );
@@ -484,48 +549,44 @@ function stepTone(status: TeamStatus | IntegrationStatus) {
   return 'warning' as const;
 }
 
-function statusLabel(status: TeamStatus | IntegrationStatus): string {
-  return status.replaceAll('_', ' ');
+function statusLabel(
+  locale: Locale,
+  status: TeamStatus | IntegrationStatus | 'PENDING' | 'COMPLETE',
+): string {
+  const keys = new Map<string, MessageKey>(
+    Object.entries({
+      PENDING: 'onboarding.status.pending',
+      INVITED: 'onboarding.status.invited',
+      SKIPPED: 'onboarding.status.skipped',
+      COMPLETE: 'onboarding.status.complete',
+      ACTION_REQUIRED: 'onboarding.status.actionRequired',
+      CONNECTED: 'onboarding.status.connected',
+      DEGRADED: 'onboarding.status.degraded',
+    }),
+  );
+  const key = keys.get(status);
+  return key ? translate(locale, key) : translate(locale, 'onboarding.status.pending');
 }
 
-function formatStep(step: OnboardingState['progress']['currentStep']): string {
-  if (step === 'BUSINESS_PROFILE') return 'Business profile';
-  if (step === 'TEAM') return 'Team';
-  if (step === 'INTEGRATION') return 'Integration';
-  return 'Ready';
+function formatStep(locale: Locale, step: OnboardingState['progress']['currentStep']): string {
+  if (step === 'BUSINESS_PROFILE') return translate(locale, 'onboarding.step.businessProfile');
+  if (step === 'TEAM') return translate(locale, 'onboarding.step.team');
+  if (step === 'INTEGRATION') return translate(locale, 'onboarding.step.integration');
+  return translate(locale, 'onboarding.step.ready');
 }
 
-function teamDescription(status: TeamStatus): string {
-  if (status === 'COMPLETE') {
-    return 'Team completion is derived from active canonical memberships; onboarding stores no duplicate member state.';
-  }
-  if (status === 'INVITED') {
-    return 'A team invitation is pending. Acceptance completes the step; you can also defer team setup explicitly.';
-  }
-  if (status === 'SKIPPED') {
-    return 'Team setup is explicitly deferred and can be reopened at any time.';
-  }
-  return 'Invite another member or explicitly defer this step. The organization owner does not count as a completed team by itself.';
+function teamDescription(locale: Locale, status: TeamStatus): string {
+  if (status === 'COMPLETE') return translate(locale, 'onboarding.teamNote.complete');
+  if (status === 'INVITED') return translate(locale, 'onboarding.teamNote.invited');
+  if (status === 'SKIPPED') return translate(locale, 'onboarding.teamNote.skipped');
+  return translate(locale, 'onboarding.teamNote.pending');
 }
 
-function integrationDescription(status: IntegrationStatus): string {
-  if (status === 'CONNECTED') {
-    return 'A canonical integration connection is validated and connected.';
-  }
-  if (status === 'DEGRADED') {
-    return 'A provider connection exists but currently reports degraded health. Setup can continue while operations surface the warning.';
-  }
-  if (status === 'ACTION_REQUIRED') {
-    return 'A configured connection is pending, disconnected, or failed and needs attention before onboarding can be considered ready.';
-  }
-  if (status === 'SKIPPED') {
-    return 'First-provider setup is explicitly deferred and can be reopened later.';
-  }
-  return 'Connect the first provider or explicitly defer the step. Credentials remain in the integration secret boundary, never in onboarding state.';
-}
-
-function integrationMetricDetail(state: OnboardingState): string {
-  return `${String(state.progress.connectedConnectionCount)} connected · ${String(
-    state.progress.degradedConnectionCount,
-  )} degraded · ${String(state.progress.actionRequiredConnectionCount)} action required`;
+function integrationDescription(locale: Locale, status: IntegrationStatus): string {
+  if (status === 'CONNECTED') return translate(locale, 'onboarding.integrationNote.connected');
+  if (status === 'DEGRADED') return translate(locale, 'onboarding.integrationNote.degraded');
+  if (status === 'ACTION_REQUIRED')
+    return translate(locale, 'onboarding.integrationNote.actionRequired');
+  if (status === 'SKIPPED') return translate(locale, 'onboarding.integrationNote.skipped');
+  return translate(locale, 'onboarding.integrationNote.pending');
 }

@@ -1,6 +1,7 @@
 import {
   integrationSyncResultSchema,
   toConnectorError,
+  type CommerceSyncCommand,
   type Connector,
   type ConnectorRegistry,
 } from '@platform/connectors';
@@ -95,7 +96,7 @@ export class IntegrationSyncProcessor {
           where run.id = ${run.id}::uuid
             and run.claimed_by = ${this.workerId}
             and connection.status in ('CONNECTED', 'DEGRADED')
-          for share`.execute(transaction);
+          for share of run, connection`.execute(transaction);
         const route = result.rows[0];
         if (!route?.reference) throw new Error('Sync run has no dispatchable connection');
         return {
@@ -109,7 +110,13 @@ export class IntegrationSyncProcessor {
 
   private async recordResult(
     run: ClaimedSyncRun,
-    result: { cursor: Record<string, unknown>; pages: number; items: number; hasMore: boolean },
+    result: {
+      cursor: Record<string, unknown>;
+      pages: number;
+      items: number;
+      hasMore: boolean;
+      commands: readonly CommerceSyncCommand[];
+    },
   ): Promise<void> {
     await withTenantTransaction(
       this.database,
@@ -129,6 +136,24 @@ export class IntegrationSyncProcessor {
           where id = ${run.id}::uuid and claimed_by = ${this.workerId}
           returning id`.execute(transaction);
         if (!updated.rows[0]) return;
+        // Canonical commerce commands normalized by the adapter are recorded
+        // durably (never applied by direct adapter DB writes), deduplicated
+        // by connection + command dedupe key so an unchanged re-sync is an
+        // idempotent no-op. The commerce/CRM command path consumes them.
+        for (const command of result.commands) {
+          await sql`insert into platform.outbox_events (
+            tenant_id, event_type, source, correlation_id, causation_id, actor_type,
+            resource_type, resource_id, data, dedupe_key
+          ) values (
+            ${run.tenant_id}::uuid, 'commerce.sync.command_received',
+            'integration-sync-worker', ${run.id}, ${run.id}, 'INTEGRATION',
+            ${`commerce.${command.command.split('.')[0] ?? 'store'}`}, ${command.externalId},
+            ${JSON.stringify({ connectionId: run.connection_id, command })}::jsonb,
+            ${`commerce-sync:${run.connection_id}:${command.dedupeKey}`}
+          ) on conflict (tenant_id, dedupe_key) where dedupe_key is not null do nothing`.execute(
+            transaction,
+          );
+        }
         await sql`insert into platform.outbox_events (
           tenant_id, event_type, source, correlation_id, causation_id, actor_type,
           resource_type, resource_id, data, dedupe_key

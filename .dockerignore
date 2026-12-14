@@ -1,8 +1,16 @@
 .git
+# Environment files at any depth must never enter a build context: the
+# preview image does COPY . . and the VPS package builds on the host where
+# docker/vps/.env holds production secrets. Templates stay available.
 .env
 .env.*
-!.env.example
+docker/vps/.env
+docker/vps/rendered
+**/.env
+**/.env.*
+!**/.env.example
 *Credentials*.txt
+**/*Credentials*.txt
 *.pem
 *.key
 *.p12

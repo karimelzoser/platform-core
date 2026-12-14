@@ -20,5 +20,9 @@ COPY --from=build /workspace/apps/worker/package.json ./apps/worker/package.json
 COPY --from=build /workspace/apps/worker/dist ./apps/worker/dist
 COPY --from=build /workspace/apps/worker/node_modules ./apps/worker/node_modules
 COPY --from=build /workspace/packages ./packages
+# Temporal core-bridge ships unused Rust sdk-core sources + Cargo.lock;
+# runtime uses the prebuilt native binding only (see Dockerfile.preview).
+RUN rm -rf node_modules/.pnpm/@temporalio+core-bridge*/node_modules/@temporalio/core-bridge/sdk-core \
+      node_modules/.pnpm/@temporalio+core-bridge*/node_modules/@temporalio/core-bridge/Cargo.lock
 USER node
 CMD ["node", "apps/worker/dist/main.js"]

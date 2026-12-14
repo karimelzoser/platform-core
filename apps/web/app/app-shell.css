@@ -1,0 +1,212 @@
+/* App shell: header + grouped nav. Logical properties throughout for RTL. */
+
+.app-shell {
+  display: grid;
+  grid-template-areas:
+    'header header'
+    'nav content';
+  grid-template-columns: 15rem minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  min-block-size: 100vh;
+}
+
+.app-shell__skip {
+  position: absolute;
+  inset-block-start: -4rem;
+  inset-inline-start: 1rem;
+  z-index: 20;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-text);
+  color: var(--ds-surface);
+  padding: 0.75rem 1rem;
+  font-weight: 700;
+}
+
+.app-shell__skip:focus-visible {
+  inset-block-start: 0.75rem;
+}
+
+.app-shell__header {
+  grid-area: header;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-3) var(--ds-space-4);
+  border-block-end: 1px solid var(--ds-border);
+  background: var(--ds-surface);
+  padding-block: var(--ds-space-2);
+  padding-inline: var(--ds-space-4);
+}
+
+.app-shell__brand {
+  color: var(--ds-text);
+  font-size: 1.125rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.app-shell__org {
+  border: 1px solid var(--ds-border-strong);
+  border-radius: 999px;
+  background: var(--ds-steel-tint);
+  color: var(--ds-text);
+  padding-block: 0.375rem;
+  padding-inline: 0.75rem;
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-decoration: none;
+  max-inline-size: 16rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-shell__header-end {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ds-space-2) var(--ds-space-3);
+  margin-inline-start: auto;
+}
+
+.app-shell__user {
+  color: var(--ds-text-muted);
+  font-size: 0.875rem;
+  max-inline-size: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Language toggle lives in the header, not as a floating pill. */
+.app-shell__header .language-toggle {
+  inline-size: auto;
+  margin: 0;
+}
+
+.app-shell__nav {
+  grid-area: nav;
+  border-inline-end: 1px solid var(--ds-border);
+  background: var(--ds-surface-subtle);
+  padding: var(--ds-space-4);
+  overflow-y: auto;
+}
+
+.app-shell__group + .app-shell__group {
+  margin-block-start: var(--ds-space-5);
+}
+
+.app-shell__group-label {
+  margin: 0 0 var(--ds-space-2);
+  color: var(--ds-text-muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+[dir='rtl'] .app-shell__group-label {
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.app-shell__list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.app-shell__link {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  border-radius: var(--ds-radius-sm);
+  padding-inline: var(--ds-space-3);
+  color: var(--ds-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.app-shell__link:hover {
+  background: var(--ds-steel-tint);
+}
+
+.app-shell__link[data-current] {
+  background: var(--ds-text);
+  color: var(--ds-surface);
+}
+
+.app-shell__link:focus-visible,
+.app-shell__brand:focus-visible,
+.app-shell__org:focus-visible {
+  outline: 3px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+
+.app-shell:not([data-signed-in]) {
+  grid-template-areas:
+    'header'
+    'content';
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-shell__content {
+  grid-area: content;
+  min-inline-size: 0;
+}
+
+.app-shell__content:focus {
+  outline: none;
+}
+
+@media (max-width: 860px) {
+  .app-shell {
+    grid-template-areas:
+      'header'
+      'nav'
+      'content';
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .app-shell__nav {
+    display: flex;
+    gap: var(--ds-space-5);
+    overflow-x: auto;
+    overflow-y: hidden;
+    border-inline-end: 0;
+    border-block-end: 1px solid var(--ds-border);
+    padding-block: var(--ds-space-2);
+  }
+
+  .app-shell__group {
+    flex: none;
+  }
+
+  .app-shell__group + .app-shell__group {
+    margin-block-start: 0;
+  }
+
+  .app-shell__list {
+    display: flex;
+    gap: var(--ds-space-1);
+  }
+
+  .app-shell__link {
+    white-space: nowrap;
+  }
+}
+
+[dir='rtl'] .app-shell__brand {
+  letter-spacing: 0;
+}
+
+/* Organization switcher is a primary action: full touch target. */
+.app-shell__org {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+}
