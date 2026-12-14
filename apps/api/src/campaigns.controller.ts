@@ -6,11 +6,13 @@ import {
   ForbiddenException,
   Get,
   Headers,
+  HttpException,
   Param,
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
-import { CommandExecutionError } from '@platform/command-execution';
+import { BillingError } from '@platform/billing';
+import { ApprovalRequiredError, CommandExecutionError } from '@platform/command-execution';
 import { AuthenticatedContextService } from './authenticated-context.service.js';
 import {
   CampaignsService,
@@ -289,6 +291,8 @@ export class CampaignsController {
     try {
       return await operation();
     } catch (error) {
+      if (error instanceof ApprovalRequiredError) throw error;
+      if (error instanceof BillingError) throw new HttpException(error.message, 402);
       if (error instanceof CommandExecutionError) {
         if (error.code === 'authorization_denied') throw new ForbiddenException(error.message);
         throw new ConflictException(error.message);

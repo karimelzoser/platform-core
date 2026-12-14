@@ -30,6 +30,7 @@ credentials/
 
 backups/
 docker/vps/backups/
+docker/vps/ops-state/
 production-data/
 
 .baseline-import/

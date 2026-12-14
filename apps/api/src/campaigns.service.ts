@@ -10,18 +10,23 @@ import {
   type CampaignChannel,
 } from '@platform/campaigns';
 import {
+  ApprovalRequestService,
+  CommandExecutionError,
   CommandExecutor,
+  derivedIdempotencyKey,
   type CommandResult,
   type TenantRequestContext,
 } from '@platform/command-execution';
-import { approvalActionDigest, type ApprovalAction } from '@platform/contracts';
+import type { ApprovalAction } from '@platform/contracts';
 import {
   sql,
   withTenantTransaction,
   type PlatformDatabase,
   type PlatformTransaction,
 } from '@platform/database';
+import { minorToMajorDecimal } from '@platform/billing';
 import { z } from 'zod';
+import { BillingQuotaService, type QuotaChecker } from './billing.service.js';
 import { MessagingService } from './messaging.service.js';
 
 const uuidSchema = z.guid();
@@ -86,6 +91,85 @@ export class CampaignsInvariantError extends Error {
   }
 }
 
+/**
+ * How long a recipient reservation claims the recipient for one dispatcher.
+ * Reserve -> message -> link normally completes in milliseconds; the lease
+ * only needs to cover that sequence. After it expires another dispatcher may
+ * re-claim the recipient, and the recipient-derived message/link idempotency
+ * keys below still prevent a duplicate send.
+ */
+export const CAMPAIGN_DISPATCH_LEASE_SECONDS = 120;
+
+/**
+ * Rows per multi-row INSERT when freezing an audience (queue item 21).
+ * 500 rows x 12 bound parameters stays far under PostgreSQL's 65535
+ * parameter limit while turning a 10,000-recipient schedule from
+ * 10,000 sequential round trips inside the command transaction into 20.
+ */
+export const BULK_INSERT_CHUNK_SIZE = 500;
+
+export function chunked<T>(items: readonly T[], size: number): T[][] {
+  if (!Number.isInteger(size) || size < 1) throw new Error('chunk size must be a positive integer');
+  const chunks: T[][] = [];
+  for (let index = 0; index < items.length; index += size)
+    chunks.push(items.slice(index, index + size));
+  return chunks;
+}
+
+/** Campaign/run left RUNNING (pause/cancel/window) mid-batch: stop dispatching. */
+export class CampaignDispatchStoppedError extends CampaignsInvariantError {
+  public constructor(message: string) {
+    super(message);
+    this.name = 'CampaignDispatchStoppedError';
+  }
+}
+
+/** Another dispatcher holds a fresh lease on this recipient: skip it. */
+export class CampaignRecipientClaimedError extends Error {
+  public constructor(recipientId: string) {
+    super(`Campaign recipient ${recipientId} is claimed by another dispatcher`);
+    this.name = 'CampaignRecipientClaimedError';
+  }
+}
+
+/**
+ * Per-recipient messaging/link idempotency keys derive from the recipient
+ * identity only, never from the caller-supplied batch key. A retry with a
+ * fresh batch key therefore replays the same Messaging command and link
+ * instead of sending a second message to the same frozen recipient.
+ */
+export function campaignRecipientMessageKey(recipientId: string): string {
+  return `campaigns:recipient:${recipientId}:message`;
+}
+
+export function campaignRecipientLinkKey(recipientId: string): string {
+  return `campaigns:recipient:${recipientId}:link`;
+}
+
+/**
+ * Reserve stays caller-scoped (bounded via hashing) so that a same-key retry
+ * replays its own reservation, while a different dispatcher must execute the
+ * reserve command and hit the lease claim check.
+ */
+export function campaignRecipientReserveKey(recipientId: string, callerKey: string): string {
+  return derivedIdempotencyKey(`campaigns:recipient:${recipientId}:reserve`, callerKey);
+}
+
+export function assertCampaignDispatchable(campaignStatus: string, runStatus: string): void {
+  if (campaignStatus !== 'RUNNING' || runStatus !== 'RUNNING') {
+    throw new CampaignDispatchStoppedError(
+      `Campaign dispatch stopped: campaign is ${campaignStatus}, run is ${runStatus}`,
+    );
+  }
+}
+
+export function dispatchLeaseIsFresh(reservedAt: Date | null, now: Date): boolean {
+  return (
+    reservedAt !== null &&
+    now.getTime() - reservedAt.getTime() < CAMPAIGN_DISPATCH_LEASE_SECONDS * 1000
+  );
+}
+
 const OPERATIONS = {
   launch: { action: 'campaigns.campaign.launch', permission: 'campaigns.send' },
   pause: { action: 'campaigns.campaign.pause', permission: 'campaigns.stop' },
@@ -114,11 +198,18 @@ interface CampaignRow {
 }
 
 export class CampaignsService {
+  private readonly quota: QuotaChecker;
+
   public constructor(
     private readonly database: PlatformDatabase,
     private readonly commands: CommandExecutor,
     private readonly messaging: MessagingService,
-  ) {}
+    quota?: QuotaChecker,
+  ) {
+    // Commercial quota gate for campaign launches; defaults to the
+    // shared BillingQuotaService.
+    this.quota = quota ?? new BillingQuotaService(database);
+  }
 
   public async dashboard(context: TenantRequestContext) {
     return withTenantTransaction(this.database, context, async (transaction) => {
@@ -285,6 +376,7 @@ export class CampaignsService {
         permission: 'campaigns.audiences.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'campaigns.audience', id: audienceId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'campaigns.audience.created',
           data: () => ({ audienceId, memberCount: customerIds.length }),
@@ -305,14 +397,29 @@ export class CampaignsService {
               ${validated.description ?? null}, ${validated.segmentId ?? null}::uuid,
               ${context.actorId}::uuid
             )`.execute(transaction);
-          for (const customerId of customerIds) {
-            await this.assertActiveCustomer(transaction, customerId);
+          // Queue item 21: was 2 sequential queries per customer (up to
+          // 20,000 round trips at the 10,000-id input bound). Validate
+          // in chunked set queries, then multi-row insert. Same error
+          // and same rollback semantics: any inactive/missing customer
+          // aborts the whole command transaction.
+          for (const ids of chunked(customerIds, 1000)) {
+            const active = await sql<{ id: string }>`select id from crm.customers
+              where status = 'ACTIVE'
+                and id in (${sql.join(ids.map((id) => sql`${id}::uuid`))})`.execute(transaction);
+            if (active.rows.length !== ids.length)
+              throw new CampaignsInvariantError('Active CRM customer was not found');
+          }
+          for (const ids of chunked(customerIds, BULK_INSERT_CHUNK_SIZE)) {
             await sql`insert into campaigns.audience_members (
                 tenant_id, audience_id, customer_id, source, added_by_user_id
-              ) values (
-                ${context.tenantId}::uuid, ${audienceId}::uuid, ${customerId}::uuid,
-                'MANUAL', ${context.actorId}::uuid
-              ) on conflict do nothing`.execute(transaction);
+              ) values ${sql.join(
+                ids.map(
+                  (customerId) => sql`(
+                    ${context.tenantId}::uuid, ${audienceId}::uuid, ${customerId}::uuid,
+                    'MANUAL', ${context.actorId}::uuid
+                  )`,
+                ),
+              )} on conflict do nothing`.execute(transaction);
           }
           return { audienceId, memberCount: customerIds.length };
         },
@@ -337,6 +444,7 @@ export class CampaignsService {
         permission: 'campaigns.create',
         risk: 'MEDIUM',
         resource: () => ({ type: 'campaigns.campaign', id: campaignId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'campaigns.campaign.created',
           data: () => ({ campaignId, channel: validated.channel }),
@@ -556,24 +664,31 @@ export class CampaignsService {
               ${evaluated.length - eligible.length}, ${workflowId}
             )`.execute(transaction);
 
+          // Queue item 21: multi-row insert in chunks instead of one
+          // sequential INSERT per recipient. Batch numbers are computed
+          // in the same evaluated order as before, so frozen rows are
+          // identical; only the round-trip count changes.
           let eligibleIndex = 0;
-          for (const item of evaluated) {
+          const recipientRows = evaluated.map((item) => {
             const batchNumber = item.decision.eligible
               ? Math.floor(eligibleIndex++ / campaign.batch_size) + 1
               : 1;
+            return sql`(
+              ${context.tenantId}::uuid, ${runId}::uuid, ${campaign.id}::uuid,
+              ${item.member.customer_id}::uuid, ${item.member.contact_point_id}::uuid,
+              ${item.member.conversation_id}::uuid, ${campaign.channel}, ${item.key},
+              ${item.member.consent_status ?? 'UNKNOWN'},
+              ${item.decision.eligible ? 'PENDING' : item.decision.status},
+              ${item.decision.eligible ? null : item.decision.code},
+              ${batchNumber}
+            )`;
+          });
+          for (const rows of chunked(recipientRows, BULK_INSERT_CHUNK_SIZE)) {
             await sql`insert into campaigns.recipients (
                 tenant_id, run_id, campaign_id, customer_id, contact_point_id,
                 conversation_id, channel, recipient_key, consent_status_snapshot,
                 status, suppression_code, batch_number
-              ) values (
-                ${context.tenantId}::uuid, ${runId}::uuid, ${campaign.id}::uuid,
-                ${item.member.customer_id}::uuid, ${item.member.contact_point_id}::uuid,
-                ${item.member.conversation_id}::uuid, ${campaign.channel}, ${item.key},
-                ${item.member.consent_status ?? 'UNKNOWN'},
-                ${item.decision.eligible ? 'PENDING' : item.decision.status},
-                ${item.decision.eligible ? null : item.decision.code},
-                ${batchNumber}
-              )`.execute(transaction);
+              ) values ${sql.join(rows)}`.execute(transaction);
           }
           await sql`update campaigns.campaigns
             set status = 'SCHEDULED', scheduled_at = ${new Date(validated.scheduledAt)},
@@ -600,9 +715,9 @@ export class CampaignsService {
   }
 
   /**
-   * Creates the approval request for a HIGH-risk campaign operation. The
-   * digest binds the exact action/permission/resource/input the command
-   * will execute, following the existing ApprovalService pattern.
+   * Creates the approval request for a HIGH-risk campaign operation via the
+   * shared ApprovalRequestService. The digest binds the exact
+   * action/permission/resource/input and the requester.
    */
   public async requestApproval(context: TenantRequestContext, input: CampaignApprovalRequestInput) {
     const validated = approvalRequestSchema.parse(input);
@@ -627,37 +742,19 @@ export class CampaignsService {
       },
       input: { campaignId: validated.campaignId },
     };
-    const digest = approvalActionDigest(action);
     return withTenantTransaction(this.database, context, async (transaction) => {
       const campaign = await sql<{ id: string; status: string }>`select id, status
         from campaigns.campaigns where id = ${validated.campaignId}::uuid`.execute(transaction);
       if (!campaign.rows[0]) throw new CampaignsInvariantError('Campaign was not found');
-      const result = await sql<{ id: string; status: string; expires_at: Date }>`
-        insert into policy.approval_requests (
-          id, tenant_id, requested_by, action, permission, risk, resource_type, resource_id,
-          action_digest, request_snapshot, policy_reason, status, expires_at
-        ) values (
-          ${randomUUID()}::uuid, ${context.tenantId}::uuid, ${context.actorId}::uuid,
-          ${action.action}, ${action.permission}, ${action.risk}, ${action.resource.type},
-          ${action.resource.id}, ${digest}, ${JSON.stringify(action)}::jsonb,
-          'approval_required', 'REQUESTED', now() + interval '24 hours'
-        ) on conflict (tenant_id, action_digest, status) do update set updated_at = now()
-        returning id, status, expires_at`.execute(transaction);
-      const approval = result.rows[0];
-      if (!approval) throw new CampaignsInvariantError('Approval request could not be stored');
-      await sql`insert into platform.audit_log (
-          tenant_id, actor_type, actor_id, action, resource_type, resource_id,
-          request_id, correlation_id, metadata
-        ) values (
-          ${context.tenantId}::uuid, ${context.actorType}, ${context.actorId}::uuid,
-          'policy.approval.request', ${action.resource.type}, ${action.resource.id},
-          ${context.requestId}, ${context.correlationId},
-          ${JSON.stringify({ approvalId: approval.id, actionDigest: digest })}::jsonb
-        )`.execute(transaction);
+      const record = await new ApprovalRequestService(this.database).requestInTransaction(
+        transaction,
+        context,
+        action,
+      );
       return {
-        approvalId: approval.id,
-        status: approval.status,
-        expiresAt: approval.expires_at.toISOString(),
+        approvalId: record.approvalId,
+        status: record.status,
+        expiresAt: record.expiresAt.toISOString(),
         operation: validated.operation,
       };
     });
@@ -715,6 +812,22 @@ export class CampaignsService {
           : operation === 'resume'
             ? OPERATIONS.resume
             : OPERATIONS.cancel;
+    if (operation === 'launch') {
+      // Commercial quota gate: the whole frozen recipient count is
+      // checked before the HIGH launch command parks or executes, so a
+      // hard stop fails plainly up front instead of mid-dispatch. Usage
+      // itself is still written per recipient queued.
+      const pending = await withTenantTransaction(this.database, context, async (transaction) => {
+        const result = await sql<{ pending_count: string }>`
+          select count(*)::text as pending_count
+          from campaigns.recipients
+          where tenant_id = ${context.tenantId}::uuid
+            and campaign_id = ${campaignId}::uuid
+            and status in ('PENDING', 'RESERVED')`.execute(transaction);
+        return Number(result.rows[0]?.pending_count ?? 0);
+      });
+      if (pending > 0) await this.quota.check(context, 'campaigns.recipient.queued', pending);
+    }
     return this.commands.execute(
       {
         action: definition.action,
@@ -818,10 +931,17 @@ export class CampaignsService {
 
   /**
    * Dispatches one bounded batch through canonical Messaging. Each
-   * recipient is reserve -> messaging.send -> link with derived
-   * idempotency keys, so a retry can never create a second message for
-   * the same frozen recipient. Provider delivery itself stays with the
-   * Messaging outbound worker; no connector is called here.
+   * recipient is reserve -> messaging.send -> link. Message/link
+   * idempotency keys derive from the recipient identity only, so a retry
+   * with a fresh batch key replays the same Messaging command instead of
+   * sending a second message to the same frozen recipient. Reserve claims
+   * the recipient under a dispatch lease, so concurrent dispatchers cannot
+   * double-claim or jointly exceed the per-minute rate limit: planning
+   * counts queued-in-the-last-minute plus fresh claims against the limit
+   * and only offers unclaimed (or lease-expired) recipients, and reserve
+   * re-checks campaign/run status so pause/cancel stops the batch at the
+   * next recipient. Provider delivery itself stays with the Messaging
+   * outbound worker; no connector is called here.
    */
   public async dispatchBatch(
     context: TenantRequestContext,
@@ -832,6 +952,7 @@ export class CampaignsService {
     queued: number;
     suppressed: number;
     failed: number;
+    skipped: number;
     remaining: number;
   }> {
     const { campaignId } = campaignOperationSchema.parse({ campaignId: campaignIdInput });
@@ -843,25 +964,46 @@ export class CampaignsService {
       const run = await this.lockOpenRun(transaction, campaignId);
       if (!run || run.status !== 'RUNNING')
         throw new CampaignsInvariantError('Running campaign run was not found');
-      const recent = await sql<{ queued: string }>`select count(*)::text as queued
+      // Fresh claims count against the rate limit: they are sends already
+      // committed to by a concurrent dispatcher but not yet queued.
+      const recent = await sql<{ queued: string; claimed: string }>`select
+          count(*) filter (
+            where queued_at > now() - interval '1 minute'
+          )::text as queued,
+          count(*) filter (
+            where status = 'RESERVED' and message_id is null
+              and reserved_at > now() - ${CAMPAIGN_DISPATCH_LEASE_SECONDS} * interval '1 second'
+          )::text as claimed
         from campaigns.recipients
-        where run_id = ${run.id}::uuid and queued_at > now() - interval '1 minute'`.execute(
-        transaction,
-      );
+        where run_id = ${run.id}::uuid`.execute(transaction);
       const allowance = Math.max(
         0,
         Math.min(
           campaign.batch_size,
-          campaign.rate_limit_per_minute - Number(recent.rows[0]?.queued ?? '0'),
+          campaign.rate_limit_per_minute -
+            Number(recent.rows[0]?.queued ?? '0') -
+            Number(recent.rows[0]?.claimed ?? '0'),
         ),
       );
       const recipients =
         allowance === 0
           ? { rows: [] as Array<{ id: string }> }
           : await sql<{ id: string }>`select id from campaigns.recipients
-              where run_id = ${run.id}::uuid and status in ('PENDING', 'RESERVED')
+              where run_id = ${run.id}::uuid
+                and (
+                  status = 'PENDING'
+                  or (
+                    status = 'RESERVED' and message_id is null
+                    and (
+                      reserved_at is null
+                      or reserved_at <= now()
+                        - ${CAMPAIGN_DISPATCH_LEASE_SECONDS} * interval '1 second'
+                    )
+                  )
+                )
               order by batch_number, created_at, id
-              limit ${allowance}`.execute(transaction);
+              limit ${allowance}
+              for update skip locked`.execute(transaction);
       return {
         runId: run.id,
         body: campaign.message_body,
@@ -872,13 +1014,30 @@ export class CampaignsService {
     let queued = 0;
     let suppressed = 0;
     let failed = 0;
+    let skipped = 0;
     for (const recipientId of plan.recipientIds) {
-      const reserved = await this.reserveRecipient(
-        context,
-        `${idempotencyKey}:recipient:${recipientId}:reserve`,
-        campaignId,
-        recipientId,
-      );
+      let reserved: Awaited<ReturnType<CampaignsService['reserveRecipient']>>;
+      try {
+        reserved = await this.reserveRecipient(
+          context,
+          campaignRecipientReserveKey(recipientId, idempotencyKey),
+          campaignId,
+          recipientId,
+        );
+      } catch (error) {
+        // Pause/cancel/send-window close stops the in-flight batch; the
+        // recipients not yet reserved stay PENDING for a later dispatch.
+        if (error instanceof CampaignDispatchStoppedError) break;
+        if (error instanceof CampaignRecipientClaimedError) {
+          skipped += 1;
+          continue;
+        }
+        if (error instanceof CommandExecutionError) {
+          failed += 1;
+          continue;
+        }
+        throw error;
+      }
       if (reserved.result.status === 'SUPPRESSED') {
         suppressed += 1;
         continue;
@@ -890,21 +1049,23 @@ export class CampaignsService {
       try {
         const message = await this.messaging.send(
           context,
-          `${idempotencyKey}:recipient:${recipientId}:message`,
+          campaignRecipientMessageKey(recipientId),
           reserved.result.conversationId,
           plan.body,
         );
         await this.linkRecipient(
           context,
-          `${idempotencyKey}:recipient:${recipientId}:link`,
+          campaignRecipientLinkKey(recipientId),
           campaignId,
           recipientId,
           message.result.messageId,
         );
         queued += 1;
-      } catch {
+      } catch (error) {
+        if (error instanceof CampaignDispatchStoppedError) break;
         // Ambiguous post-commit failure: recipient stays RESERVED and a
-        // retry replays the same Messaging command instead of resending.
+        // retry replays the same recipient-keyed Messaging command
+        // instead of resending.
         failed += 1;
       }
     }
@@ -918,7 +1079,7 @@ export class CampaignsService {
       );
       return Number(count.rows[0]?.remaining ?? '0');
     });
-    return { campaignId, queued, suppressed, failed, remaining };
+    return { campaignId, queued, suppressed, failed, skipped, remaining };
   }
 
   private async reserveRecipient(
@@ -942,18 +1103,26 @@ export class CampaignsService {
         },
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {
+          // Lock campaign -> run -> recipient, the same order pause/cancel
+          // and planning use, so status re-checks below serialize against
+          // a concurrent pause/cancel instead of racing it.
+          const campaign = await this.lockCampaign(transaction, campaignId);
+          const run = await this.lockOpenRun(transaction, campaignId);
           const response = await sql<{
             status: string;
             customer_id: string;
             channel: CampaignChannel;
             conversation_id: string | null;
             message_id: string | null;
+            reserved_at: Date | null;
+            run_id: string;
             consent_status: string | null;
             suppressed_until: Date | null;
             campaign_suppressed: boolean;
             customer_status: string;
           }>`select recipient.status, recipient.customer_id, recipient.channel,
-               recipient.conversation_id, recipient.message_id,
+               recipient.conversation_id, recipient.message_id, recipient.reserved_at,
+               recipient.run_id,
                preference.status as consent_status, preference.suppressed_until,
                exists (
                  select 1 from campaigns.suppressions suppression
@@ -981,6 +1150,29 @@ export class CampaignsService {
             return { recipientId, status: row.status, conversationId: row.conversation_id };
           if (!['PENDING', 'RESERVED'].includes(row.status))
             return { recipientId, status: row.status, conversationId: null };
+          // Pause/cancel/send-window close after planning stops the batch
+          // here, before any further recipient is claimed or sent. Throwing
+          // rolls back the idempotency reservation too, so the same batch
+          // key can dispatch again after resume.
+          assertCampaignDispatchable(campaign.status, run?.status ?? 'MISSING');
+          if (!run || row.run_id !== run.id)
+            throw new CampaignDispatchStoppedError(
+              'Campaign recipient is not part of the running campaign run',
+            );
+          try {
+            this.assertSendWindow(campaign, new Date());
+          } catch (error) {
+            throw new CampaignDispatchStoppedError(
+              error instanceof Error ? error.message : 'Outside the campaign send window',
+            );
+          }
+          // Atomic claim: a fresh lease means another dispatcher is already
+          // in reserve -> message -> link for this recipient. A same-key
+          // retry never reaches here (its reserve replays); a fresh-key
+          // retry waits out the lease, then re-claims and replays the
+          // recipient-keyed message command instead of resending.
+          if (row.status === 'RESERVED' && dispatchLeaseIsFresh(row.reserved_at, new Date()))
+            throw new CampaignRecipientClaimedError(recipientId);
           // Consent is re-checked at dispatch time, not only at freeze.
           const decision = evaluateCampaignEligibility({
             customerStatus: row.customer_status,
@@ -1033,6 +1225,20 @@ export class CampaignsService {
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {
           const campaign = await this.lockCampaign(transaction, campaignId);
+          const run = await this.lockOpenRun(transaction, campaignId);
+          // Already linked (e.g. link committed, response lost, retry with a
+          // fresh batch key): report QUEUED without re-checking status.
+          const existing = await sql<{ message_id: string | null; status: string }>`
+            select message_id, status from campaigns.recipients
+            where id = ${recipientId}::uuid and campaign_id = ${campaignId}::uuid
+            for update`.execute(transaction);
+          if (existing.rows[0]?.message_id === messageId)
+            return { recipientId, status: 'QUEUED' as const, messageId };
+          // Paused/cancelled after the message command committed: do not
+          // mark QUEUED now. Throwing rolls back this link's idempotency
+          // reservation, so dispatch after resume replays the same
+          // recipient-keyed message and links it then.
+          assertCampaignDispatchable(campaign.status, run?.status ?? 'MISSING');
           const updated = await sql<{ id: string }>`update campaigns.recipients recipient
             set status = 'QUEUED', message_id = ${messageId}::uuid, queued_at = now(),
                 provider_cost_minor = ${Number(campaign.cost_per_recipient_minor)},
@@ -1049,13 +1255,9 @@ export class CampaignsService {
               and message.body = ${campaign.message_body}
             returning recipient.id`.execute(transaction);
           if (!updated.rows[0]) {
-            const existing = await sql<{ message_id: string | null; status: string }>`
-              select message_id, status from campaigns.recipients
-              where id = ${recipientId}::uuid`.execute(transaction);
-            if (existing.rows[0]?.message_id !== messageId)
-              throw new CampaignsInvariantError(
-                'Canonical campaign message could not be linked to the recipient',
-              );
+            throw new CampaignsInvariantError(
+              'Canonical campaign message could not be linked to the recipient',
+            );
           } else {
             await this.recipientEvent(transaction, context, recipientId, 'QUEUED', { messageId });
             await this.recordUsage(transaction, context, {
@@ -1066,6 +1268,10 @@ export class CampaignsService {
               sourceId: recipientId,
               idempotencyKey: `campaigns:queued:${recipientId}`,
               channel: campaign.channel,
+              // Configured per-recipient provider cost, frozen at queue
+              // time. Zero means "no cost configured", never a free send.
+              costMinor: Number(campaign.cost_per_recipient_minor),
+              costCurrency: campaign.currency_code,
             });
           }
           return { recipientId, status: 'QUEUED' as const, messageId };
@@ -1345,15 +1551,28 @@ export class CampaignsService {
       sourceId: string;
       idempotencyKey: string;
       channel: CampaignChannel;
+      /** Configured provider cost per unit; 0/absent = not configured. */
+      costMinor?: number;
+      costCurrency?: string;
     },
   ): Promise<void> {
+    // Cost closure: a configured per-recipient cost lands on the usage
+    // row (major units, exact decimal, ESTIMATED). Analytics ROI
+    // excludes this meter from its usage-ledger line so the campaign
+    // recipient line is not double-counted.
+    const hasCost =
+      input.costMinor !== undefined && input.costMinor > 0 && input.costCurrency !== undefined;
     await sql`insert into platform.usage_records (
         tenant_id, meter_key, meter_version, quantity, unit, occurred_at,
-        source_type, source_id, resource_type, resource_id, correlation_id,
+        source_type, source_id, resource_type, resource_id, estimated_cost,
+        cost_currency, cost_state, correlation_id,
         causation_id, idempotency_key, bounded_metadata
       ) values (
         ${context.tenantId}::uuid, ${input.meterKey}, 1, ${input.quantity}, ${input.unit},
         now(), 'CAMPAIGN', ${input.sourceId}, 'campaigns.campaign', ${input.campaignId},
+        ${hasCost ? minorToMajorDecimal(input.costMinor as number) : null}::numeric,
+        ${hasCost ? input.costCurrency : null},
+        ${hasCost ? 'ESTIMATED' : 'NONE'},
         ${context.correlationId}, ${context.requestId}, ${input.idempotencyKey},
         ${JSON.stringify({ channel: input.channel, outcome: 'queued' })}::jsonb
       ) on conflict (tenant_id, meter_key, meter_version, idempotency_key) do nothing`.execute(

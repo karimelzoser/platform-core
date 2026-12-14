@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import type { TenantRequestContext } from '@platform/command-execution';
-import { approvalActionDigest, type ApprovalAction } from '@platform/contracts';
+import {
+  ApprovalRequestError,
+  ApprovalRequestService,
+  approvalActorKey,
+  type TenantRequestContext,
+} from '@platform/command-execution';
+import type { ApprovalAction } from '@platform/contracts';
 import { sql, withTenantTransaction } from '@platform/database';
 import { Injectable } from '@nestjs/common';
 import { ConnectorRegistry, type Connector } from '@platform/connectors';
@@ -33,12 +38,24 @@ export type ApprovedProviderAction = z.infer<typeof providerActionRequestSchema>
 
 export class ApprovalError extends Error {}
 
+/**
+ * Domain-facing approval endpoints. All request/decide persistence lives in
+ * the shared ApprovalRequestService (requester-bound digest, self-approval
+ * block, decide permission, audit + outbox); this service only validates
+ * each domain's input and reads back approved snapshots for execution.
+ * Generic HIGH/CRITICAL commands do not need a method here: the
+ * CommandExecutor creates the request itself and answers 202.
+ */
 @Injectable()
 export class ApprovalService {
+  private readonly approvals: ApprovalRequestService;
+
   public constructor(
     private readonly database: ApiDatabaseService,
     private readonly connectors?: ConnectorRegistry,
-  ) {}
+  ) {
+    this.approvals = new ApprovalRequestService(database.database);
+  }
 
   public async requestMerge(context: TenantRequestContext, input: unknown) {
     this.require(context, 'crm.customers.merge');
@@ -53,37 +70,13 @@ export class ApprovalService {
       resource: { type: 'crm.customer', id: request.sourceCustomerId, tenantId: context.tenantId },
       input: request,
     };
-    const digest = approvalActionDigest(action);
-    return withTenantTransaction(this.database.database, context, async (transaction) => {
-      const result = await sql<{
-        id: string;
-        status: string;
-        expires_at: Date;
-      }>`insert into policy.approval_requests (
-        id, tenant_id, requested_by, action, permission, risk, resource_type, resource_id,
-        action_digest, request_snapshot, policy_reason, status, expires_at
-      ) values (
-        ${randomUUID()}::uuid, ${context.tenantId}::uuid, ${context.actorId}::uuid,
-        ${action.action}, ${action.permission}, ${action.risk}, ${action.resource.type}, ${action.resource.id},
-        ${digest}, ${JSON.stringify(action)}::jsonb, 'approval_required', 'REQUESTED', now() + interval '24 hours'
-      ) on conflict (tenant_id, action_digest, status) do update set updated_at = now()
-      returning id, status, expires_at`.execute(transaction);
-      const approval = result.rows[0];
-      if (!approval) throw new ApprovalError('Approval request could not be stored');
-      await sql`insert into platform.audit_log (
-        tenant_id, actor_type, actor_id, action, resource_type, resource_id, request_id, correlation_id, metadata
-      ) values (
-        ${context.tenantId}::uuid, ${context.actorType}, ${context.actorId}::uuid,
-        'policy.approval.request', ${action.resource.type}, ${action.resource.id},
-        ${context.requestId}, ${context.correlationId}, ${JSON.stringify({ approvalId: approval.id, actionDigest: digest })}::jsonb
-      )`.execute(transaction);
-      return {
-        approvalId: approval.id,
-        status: approval.status,
-        expiresAt: approval.expires_at,
-        actionDigest: digest,
-      };
-    });
+    const record = await this.approvals.request(context, action);
+    return {
+      approvalId: record.approvalId,
+      status: record.status,
+      expiresAt: record.expiresAt,
+      actionDigest: record.actionDigest,
+    };
   }
 
   public async requestSlaPolicy(context: TenantRequestContext, input: unknown) {
@@ -97,32 +90,8 @@ export class ApprovalService {
       resource: { type: 'ticket_sla_policy', id: slaPolicyId, tenantId: context.tenantId },
       input: request,
     };
-    const digest = approvalActionDigest(action);
-    return withTenantTransaction(this.database.database, context, async (transaction) => {
-      const result = await sql<{
-        id: string;
-        status: string;
-        expires_at: Date;
-      }>`insert into policy.approval_requests (
-        id, tenant_id, requested_by, action, permission, risk, resource_type, resource_id,
-        action_digest, request_snapshot, policy_reason, status, expires_at
-      ) values (
-        ${randomUUID()}::uuid, ${context.tenantId}::uuid, ${context.actorId}::uuid,
-        ${action.action}, ${action.permission}, ${action.risk}, ${action.resource.type}, ${action.resource.id},
-        ${digest}, ${JSON.stringify(action)}::jsonb, 'approval_required', 'REQUESTED', now() + interval '24 hours'
-      ) on conflict (tenant_id, action_digest, status) do update set updated_at = now()
-      returning id, status, expires_at`.execute(transaction);
-      const approval = result.rows[0];
-      if (!approval) throw new ApprovalError('SLA policy approval request could not be stored');
-      await sql`insert into platform.audit_log (
-        tenant_id, actor_type, actor_id, action, resource_type, resource_id, request_id, correlation_id, metadata
-      ) values (
-        ${context.tenantId}::uuid, ${context.actorType}, ${context.actorId}::uuid,
-        'policy.approval.request', ${action.resource.type}, ${action.resource.id},
-        ${context.requestId}, ${context.correlationId}, ${JSON.stringify({ approvalId: approval.id, actionDigest: digest })}::jsonb
-      )`.execute(transaction);
-      return { approvalId: approval.id, status: approval.status, expiresAt: approval.expires_at };
-    });
+    const record = await this.approvals.request(context, action);
+    return { approvalId: record.approvalId, status: record.status, expiresAt: record.expiresAt };
   }
 
   public async requestSlaPolicyArchive(context: TenantRequestContext, input: unknown) {
@@ -135,34 +104,12 @@ export class ApprovalService {
       resource: { type: 'ticket_sla_policy', id: request.slaPolicyId, tenantId: context.tenantId },
       input: {},
     };
-    const digest = approvalActionDigest(action);
     return withTenantTransaction(this.database.database, context, async (transaction) => {
       const policy = await sql<{ id: string }>`select id from tickets.sla_policies
         where id = ${request.slaPolicyId}::uuid and active`.execute(transaction);
       if (!policy.rows[0]) throw new ApprovalError('Active SLA policy was not found');
-      const result = await sql<{
-        id: string;
-        status: string;
-        expires_at: Date;
-      }>`insert into policy.approval_requests (
-        id, tenant_id, requested_by, action, permission, risk, resource_type, resource_id,
-        action_digest, request_snapshot, policy_reason, status, expires_at
-      ) values (
-        ${randomUUID()}::uuid, ${context.tenantId}::uuid, ${context.actorId}::uuid,
-        ${action.action}, ${action.permission}, ${action.risk}, ${action.resource.type}, ${action.resource.id},
-        ${digest}, ${JSON.stringify(action)}::jsonb, 'approval_required', 'REQUESTED', now() + interval '24 hours'
-      ) on conflict (tenant_id, action_digest, status) do update set updated_at = now()
-      returning id, status, expires_at`.execute(transaction);
-      const approval = result.rows[0];
-      if (!approval) throw new ApprovalError('SLA policy archive approval could not be stored');
-      await sql`insert into platform.audit_log (
-        tenant_id, actor_type, actor_id, action, resource_type, resource_id, request_id, correlation_id, metadata
-      ) values (
-        ${context.tenantId}::uuid, ${context.actorType}, ${context.actorId}::uuid,
-        'policy.approval.request', ${action.resource.type}, ${action.resource.id},
-        ${context.requestId}, ${context.correlationId}, ${JSON.stringify({ approvalId: approval.id, actionDigest: digest })}::jsonb
-      )`.execute(transaction);
-      return { approvalId: approval.id, status: approval.status, expiresAt: approval.expires_at };
+      const record = await this.approvals.requestInTransaction(transaction, context, action);
+      return { approvalId: record.approvalId, status: record.status, expiresAt: record.expiresAt };
     });
   }
 
@@ -180,7 +127,6 @@ export class ApprovalService {
       },
       input: request,
     };
-    const digest = approvalActionDigest(action);
     return withTenantTransaction(this.database.database, context, async (transaction) => {
       const connection = await sql<{ id: string; connector_key: string }>`select id, connector_key
         from integrations.connections
@@ -192,84 +138,77 @@ export class ApprovalService {
       const connector = this.connectors.get(connection.rows[0].connector_key);
       if (!supportsProviderAction(connector, request.actionType))
         throw new ApprovalError('Connector does not support this typed provider action');
-      const result = await sql<{
-        id: string;
-        status: string;
-        expires_at: Date;
-      }>`insert into policy.approval_requests (
-        id, tenant_id, requested_by, action, permission, risk, resource_type, resource_id,
-        action_digest, request_snapshot, policy_reason, status, expires_at
-      ) values (
-        ${randomUUID()}::uuid, ${context.tenantId}::uuid, ${context.actorId}::uuid,
-        ${action.action}, ${action.permission}, ${action.risk}, ${action.resource.type}, ${action.resource.id},
-        ${digest}, ${JSON.stringify(action)}::jsonb, 'approval_required', 'REQUESTED', now() + interval '24 hours'
-      ) on conflict (tenant_id, action_digest, status) do update set updated_at = now()
-      returning id, status, expires_at`.execute(transaction);
-      const approval = result.rows[0];
-      if (!approval) throw new ApprovalError('Provider action approval could not be stored');
-      await sql`insert into platform.audit_log (
-        tenant_id, actor_type, actor_id, action, resource_type, resource_id, request_id, correlation_id, metadata
-      ) values (
-        ${context.tenantId}::uuid, ${context.actorType}, ${context.actorId}::uuid,
-        'policy.approval.request', ${action.resource.type}, ${action.resource.id},
-        ${context.requestId}, ${context.correlationId}, ${JSON.stringify({ approvalId: approval.id, actionDigest: digest })}::jsonb
-      )`.execute(transaction);
-      return { approvalId: approval.id, status: approval.status, expiresAt: approval.expires_at };
+      const record = await this.approvals.requestInTransaction(transaction, context, action);
+      return { approvalId: record.approvalId, status: record.status, expiresAt: record.expiresAt };
     });
   }
 
   public async list(context: TenantRequestContext) {
     this.require(context, 'policy.approvals.read');
     return withTenantTransaction(this.database.database, context, async (transaction) => {
+      // Display names for the inbox, joined only through this tenant's
+      // memberships so another tenant's user can never be named here;
+      // identity.users RLS applies on top. Null when unknown (the UI then
+      // falls back to the id it already had).
       const result = await sql<{
         id: string;
         action: string;
+        permission: string;
+        risk: string;
         resource_type: string;
         resource_id: string;
         status: string;
+        requested_by: string | null;
+        decided_by: string | null;
+        requested_by_name: string | null;
+        decided_by_name: string | null;
         expires_at: Date;
-      }>`select id, action, resource_type, resource_id, status, expires_at from policy.approval_requests
-        order by created_at desc limit 100`.execute(transaction);
+      }>`select approval.id, approval.action, approval.permission, approval.risk,
+                 approval.resource_type, approval.resource_id, approval.status,
+                 approval.requested_by, approval.decided_by,
+                 coalesce(
+                   nullif(trim(concat_ws(' ', requester.first_name, requester.last_name)), ''),
+                   requester.email
+                 ) as requested_by_name,
+                 coalesce(
+                   nullif(trim(concat_ws(' ', decider.first_name, decider.last_name)), ''),
+                   decider.email
+                 ) as decided_by_name,
+                 approval.expires_at
+          from policy.approval_requests approval
+          left join identity.memberships requester_membership
+            on requester_membership.tenant_id = approval.tenant_id
+           and requester_membership.user_id = approval.requested_by
+          left join identity.users requester
+            on requester.id = requester_membership.user_id
+          left join identity.memberships decider_membership
+            on decider_membership.tenant_id = approval.tenant_id
+           and decider_membership.user_id = approval.decided_by
+          left join identity.users decider
+            on decider.id = decider_membership.user_id
+          order by approval.created_at desc limit 100`.execute(transaction);
       return result.rows;
     });
   }
 
   public async decide(context: TenantRequestContext, approvalId: string, input: unknown) {
-    this.require(context, 'policy.approvals.decide');
     const decision = decisionSchema.parse(input);
-    return withTenantTransaction(this.database.database, context, async (transaction) => {
-      await sql`update policy.approval_requests set status = 'EXPIRED', updated_at = now()
-        where id = ${approvalId}::uuid and status = 'REQUESTED' and expires_at <= now()`.execute(
-        transaction,
-      );
-      const result = await sql<{ id: string; status: string }>`update policy.approval_requests
-        set status = ${decision.decision}, decided_by = ${context.actorId}::uuid, decided_at = now(), updated_at = now()
-        where id = ${approvalId}::uuid and status = 'REQUESTED' and expires_at > now()
-          and requested_by is distinct from ${context.actorId}::uuid
-        returning id, status`.execute(transaction);
-      const approval = result.rows[0];
-      if (!approval)
-        throw new ApprovalError('Approval is unavailable, expired, or cannot be self-approved');
-      return approval;
-    });
+    try {
+      const record = await this.approvals.decide(context, approvalId, decision.decision);
+      return { id: record.id, status: record.status };
+    } catch (error) {
+      // Permission failures keep their type so the controller can answer 403.
+      if (error instanceof ApprovalRequestError && error.code !== 'permission_denied') {
+        throw new ApprovalError(error.message);
+      }
+      throw error;
+    }
   }
 
   public async executableMerge(context: TenantRequestContext, approvalId: string) {
     this.require(context, 'crm.customers.merge');
-    return withTenantTransaction(this.database.database, context, async (transaction) => {
-      const result = await sql<{
-        request_snapshot: unknown;
-        status: string;
-      }>`select request_snapshot, status
-        from policy.approval_requests where id = ${approvalId}::uuid and action = 'crm.customer.merge'`.execute(
-        transaction,
-      );
-      const approval = result.rows[0];
-      if (!approval || approval.status !== 'APPROVED')
-        throw new ApprovalError('Merge approval is not executable');
-      const snapshot = approval.request_snapshot as { input?: unknown };
-      return mergeRequestSchema.parse(snapshot.input);
-    });
+    const snapshot = await this.executableSnapshot(context, approvalId, 'crm.customer.merge');
+    return mergeRequestSchema.parse(snapshot.input);
   }
 
   public async executableSlaPolicy(
@@ -277,40 +216,26 @@ export class ApprovalService {
     approvalId: string,
   ): Promise<{ slaPolicyId: string; input: TicketSlaPolicyInput }> {
     this.require(context, 'tickets.sla.manage');
-    return withTenantTransaction(this.database.database, context, async (transaction) => {
-      const result = await sql<{
-        request_snapshot: unknown;
-        status: string;
-      }>`select request_snapshot, status from policy.approval_requests
-        where id = ${approvalId}::uuid and action = 'tickets.sla_policy.create'`.execute(
-        transaction,
-      );
-      const approval = result.rows[0];
-      if (!approval || approval.status !== 'APPROVED')
-        throw new ApprovalError('SLA policy approval is not executable');
-      const snapshot = approval.request_snapshot as {
-        input?: unknown;
-        resource?: { id?: unknown; type?: unknown };
-      };
-      if (
-        snapshot.resource?.type !== 'ticket_sla_policy' ||
-        typeof snapshot.resource.id !== 'string'
-      )
-        throw new ApprovalError('SLA policy approval snapshot is invalid');
-      const input = slaPolicyRequestSchema.parse(snapshot.input);
-      return {
-        slaPolicyId: snapshot.resource.id,
-        input: {
-          name: input.name,
-          priority: input.priority,
-          firstResponseMinutes: input.firstResponseMinutes,
-          resolutionMinutes: input.resolutionMinutes,
-          ...(input.escalationMinutes === undefined
-            ? {}
-            : { escalationMinutes: input.escalationMinutes }),
-        },
-      };
-    });
+    const snapshot = await this.executableSnapshot(
+      context,
+      approvalId,
+      'tickets.sla_policy.create',
+    );
+    if (snapshot.resource?.type !== 'ticket_sla_policy' || typeof snapshot.resource.id !== 'string')
+      throw new ApprovalError('SLA policy approval snapshot is invalid');
+    const input = slaPolicyRequestSchema.parse(snapshot.input);
+    return {
+      slaPolicyId: snapshot.resource.id,
+      input: {
+        name: input.name,
+        priority: input.priority,
+        firstResponseMinutes: input.firstResponseMinutes,
+        resolutionMinutes: input.resolutionMinutes,
+        ...(input.escalationMinutes === undefined
+          ? {}
+          : { escalationMinutes: input.escalationMinutes }),
+      },
+    };
   }
 
   public async executableSlaPolicyArchive(
@@ -318,25 +243,17 @@ export class ApprovalService {
     approvalId: string,
   ): Promise<{ slaPolicyId: string }> {
     this.require(context, 'tickets.sla.manage');
-    return withTenantTransaction(this.database.database, context, async (transaction) => {
-      const result = await sql<{
-        request_snapshot: unknown;
-        status: string;
-      }>`select request_snapshot, status from policy.approval_requests
-        where id = ${approvalId}::uuid and action = 'tickets.sla_policy.archive'`.execute(
-        transaction,
-      );
-      const approval = result.rows[0];
-      if (!approval || approval.status !== 'APPROVED')
-        throw new ApprovalError('SLA policy archive approval is not executable');
-      const snapshot = approval.request_snapshot as { resource?: { id?: unknown; type?: unknown } };
-      if (snapshot.resource?.type !== 'ticket_sla_policy')
-        throw new ApprovalError('SLA policy archive approval snapshot is invalid');
-      return {
-        slaPolicyId: slaPolicyArchiveRequestSchema.parse({ slaPolicyId: snapshot.resource.id })
-          .slaPolicyId,
-      };
-    });
+    const snapshot = await this.executableSnapshot(
+      context,
+      approvalId,
+      'tickets.sla_policy.archive',
+    );
+    if (snapshot.resource?.type !== 'ticket_sla_policy')
+      throw new ApprovalError('SLA policy archive approval snapshot is invalid');
+    return {
+      slaPolicyId: slaPolicyArchiveRequestSchema.parse({ slaPolicyId: snapshot.resource.id })
+        .slaPolicyId,
+    };
   }
 
   public async executableProviderAction(
@@ -344,32 +261,60 @@ export class ApprovalService {
     approvalId: string,
   ): Promise<ApprovedProviderAction> {
     this.require(context, 'integrations.manage');
+    const snapshot = await this.executableSnapshot(
+      context,
+      approvalId,
+      'integrations.provider_action.request',
+    );
+    if (
+      snapshot.resource?.type !== 'integration.connection' ||
+      typeof snapshot.resource.id !== 'string'
+    )
+      throw new ApprovalError('Provider action approval snapshot is invalid');
+    return providerActionRequestSchema.parse({
+      connectionId: snapshot.resource.id,
+      ...(typeof snapshot.input === 'object' && snapshot.input !== null ? snapshot.input : {}),
+    });
+  }
+
+  /**
+   * Loads an APPROVED snapshot only for its requester, and never for the
+   * decider. The executor re-checks the same binding when consuming the
+   * approval; failing here gives a clear error before the command runs.
+   */
+  private async executableSnapshot(
+    context: TenantRequestContext,
+    approvalId: string,
+    action: string,
+  ): Promise<{ input?: unknown; resource?: { id?: unknown; type?: unknown } }> {
     return withTenantTransaction(this.database.database, context, async (transaction) => {
       const result = await sql<{
         request_snapshot: unknown;
         status: string;
-      }>`select request_snapshot, status
-        from policy.approval_requests
-        where id = ${approvalId}::uuid and action = 'integrations.provider_action.request'`.execute(
+        requested_by: string | null;
+        decided_by: string | null;
+        expires_at: Date;
+      }>`select request_snapshot, status, requested_by, decided_by, expires_at
+        from policy.approval_requests where id = ${approvalId}::uuid and action = ${action}`.execute(
         transaction,
       );
       const approval = result.rows[0];
-      if (!approval || approval.status !== 'APPROVED')
-        throw new ApprovalError('Provider action approval is not executable');
+      if (!approval || approval.status !== 'APPROVED' || approval.expires_at <= new Date())
+        throw new ApprovalError('Approval is not executable');
+      const actorKey = approvalActorKey(context);
       const snapshot = approval.request_snapshot as {
         input?: unknown;
         resource?: { id?: unknown; type?: unknown };
+        requestedBy?: unknown;
       };
-      if (
-        snapshot.resource?.type !== 'integration.connection' ||
-        typeof snapshot.resource.id !== 'string'
-      )
-        throw new ApprovalError('Provider action approval snapshot is invalid');
-      const input = providerActionRequestSchema.parse({
-        connectionId: snapshot.resource.id,
-        ...(typeof snapshot.input === 'object' && snapshot.input !== null ? snapshot.input : {}),
-      });
-      return input;
+      const requestedBy =
+        approval.requested_by ??
+        (typeof snapshot.requestedBy === 'string' ? snapshot.requestedBy : null);
+      if (requestedBy !== actorKey)
+        throw new ApprovalError('Only the approval requester may execute this approval');
+      if (approval.decided_by !== null && approval.decided_by === context.actorId)
+        throw new ApprovalError('The approval decider may not execute this approval');
+      return snapshot;
     });
   }
 
