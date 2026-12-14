@@ -105,6 +105,19 @@ export function encodeStructuredLog(entry: StructuredLog): string {
   return JSON.stringify(structuredLogSchema.parse(entry));
 }
 
+/**
+ * Deterministic W3C trace id for a correlation id. A UUID correlation id
+ * maps to its own hex (so API, command, outbox and worker all derive the
+ * same trace id without a new column on every table); any other bounded
+ * correlation string is hashed. Never returns the all-zero invalid id.
+ */
+export function deriveTraceId(correlationId: string): string {
+  const uuidHex = correlationId.replaceAll('-', '').toLowerCase();
+  if (/^[0-9a-f]{32}$/u.test(uuidHex) && uuidHex !== '0'.repeat(32)) return uuidHex;
+  const digest = createHash('sha256').update(correlationId).digest('hex').slice(0, 32);
+  return digest === '0'.repeat(32) ? `${digest.slice(0, 31)}1` : digest;
+}
+
 export const eventEnvelopeSchema = z.object({
   id: z.guid(),
   type: z.string().min(3),
@@ -114,6 +127,10 @@ export const eventEnvelopeSchema = z.object({
   source: z.string().min(1),
   correlationId: z.string().min(1).optional(),
   causationId: z.string().min(1).optional(),
+  traceId: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .optional(),
   actor: z.object({ type: actorTypeSchema, id: z.guid().optional() }),
   resource: z.object({ type: z.string().min(1), id: z.string().min(1) }),
   data: z.record(z.string(), z.unknown()),
@@ -221,21 +238,54 @@ export const approvalActionSchema = z.object({
 
 export type ApprovalAction = z.infer<typeof approvalActionSchema>;
 
-function canonicalize(value: unknown): string {
+/** Maximum nesting accepted anywhere untrusted JSON is canonicalized. */
+export const MAX_JSON_DEPTH = 64;
+
+/**
+ * Iterative depth check for untrusted JSON-shaped values. Recursive
+ * canonicalizers/validators must call this first (or bound their own
+ * recursion) so a deeply nested 1 MiB body cannot overflow the stack.
+ */
+export function jsonDepthExceeds(value: unknown, maxDepth: number = MAX_JSON_DEPTH): boolean {
+  const stack: { value: unknown; depth: number }[] = [{ value, depth: 0 }];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || current.value === null || typeof current.value !== 'object') continue;
+    if (current.depth > maxDepth) return true;
+    const children = Array.isArray(current.value)
+      ? current.value
+      : Object.values(current.value as Record<string, unknown>);
+    for (const child of children) stack.push({ value: child, depth: current.depth + 1 });
+  }
+  return false;
+}
+
+function canonicalize(value: unknown, depth = 0): string {
+  if (depth > MAX_JSON_DEPTH) throw new Error('Value is nested too deeply');
   if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalize).join(',')}]`;
+  if (Array.isArray(value))
+    return `[${value.map((entry) => canonicalize(entry, depth + 1)).join(',')}]`;
   const record = value as Record<string, unknown>;
   return `{${Object.keys(record)
     .sort()
-    .map((key) => `${JSON.stringify(key)}:${canonicalize(record[key])}`)
+    .map((key) => `${JSON.stringify(key)}:${canonicalize(record[key], depth + 1)}`)
     .join(',')}}`;
 }
 
-/** Stable digest prevents an approval from being reused for a changed action. */
-export function approvalActionDigest(action: ApprovalAction): string {
+/**
+ * Stable digest prevents an approval from being reused for a changed action.
+ * When `requestedBy` is supplied the digest also binds the requester, so two
+ * users requesting the identical action hold distinct approval rows (the
+ * approval table is unique on tenant+digest+status) and neither can decide
+ * or execute the other's request. Production approval creation and
+ * consumption always pass the requester; the unbound form remains only for
+ * digest-stability checks that do not represent a stored approval.
+ */
+export function approvalActionDigest(action: ApprovalAction, requestedBy?: string): string {
+  const parsed = approvalActionSchema.parse(action);
   return createHash('sha256')
-    .update(canonicalize(approvalActionSchema.parse(action)))
+    .update(canonicalize(requestedBy === undefined ? parsed : { ...parsed, requestedBy }))
     .digest('hex');
 }
 

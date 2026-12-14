@@ -92,7 +92,7 @@ async function approvedEvidence(
       ${approvalId}::uuid, ${requestContext.tenantId}::uuid,
       ${requestContext.actorId ?? null}::uuid, ${action.action}, ${action.permission},
       ${action.risk}, ${action.resource.type}, ${action.resource.id},
-      ${approvalActionDigest(action)}, ${JSON.stringify(action)}::jsonb,
+      ${approvalActionDigest(action, requestContext.actorId ?? requestContext.subject)}, ${JSON.stringify({ ...action, requestedBy: requestContext.actorId ?? requestContext.subject })}::jsonb,
       'recovery_lifecycle_approved_fixture', 'APPROVED', ${approverA}::uuid,
       now(), now() + interval '1 hour'
     )`.execute(transaction);
@@ -406,12 +406,20 @@ async function main(): Promise<void> {
     assert.ok(ambiguousDetail);
     assert.equal(ambiguousDetail.attempts[0]?.status, 'RESERVED');
     assert.equal(ambiguousDetail.attempts[0]?.sequence, 2, 'Cancelled sequences cannot be reused');
+    // Retry with a FRESH caller key: reserve must return the existing
+    // RESERVED attempt and the attempt-derived message/link keys must
+    // replay, not send a duplicate message or create a second attempt.
     const queued = await recovery.dispatchAttempt(
       contextA,
-      'recovery-attempt-lifecycle',
+      'recovery-attempt-lifecycle-retry',
       attemptInput,
     );
     const queuedReplay = await recovery.dispatchAttempt(
+      contextA,
+      'recovery-attempt-lifecycle-retry',
+      attemptInput,
+    );
+    const queuedOriginalKeyReplay = await recovery.dispatchAttempt(
       contextA,
       'recovery-attempt-lifecycle',
       attemptInput,
@@ -419,6 +427,8 @@ async function main(): Promise<void> {
     assert.equal(queued.status, 'QUEUED');
     assert.equal(queuedReplay.attemptId, queued.attemptId);
     assert.equal(queuedReplay.messageId, queued.messageId);
+    assert.equal(queuedOriginalKeyReplay.attemptId, queued.attemptId);
+    assert.equal(queuedOriginalKeyReplay.messageId, queued.messageId);
     await withTenantTransaction(database, contextA, async (transaction) => {
       const messages = await sql<{ count: string }>`select count(*)::text as count
         from messaging.messages where conversation_id = ${conversationA}::uuid

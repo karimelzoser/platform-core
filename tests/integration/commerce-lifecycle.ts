@@ -62,7 +62,7 @@ async function approvedEvidence(
       ${approvalId}::uuid, ${requestContext.tenantId}::uuid,
       ${requestContext.actorId ?? null}::uuid, ${action.action}, ${action.permission},
       ${action.risk}, ${action.resource.type}, ${action.resource.id},
-      ${approvalActionDigest(action)}, ${JSON.stringify(action)}::jsonb,
+      ${approvalActionDigest(action, requestContext.actorId ?? requestContext.subject)}, ${JSON.stringify({ ...action, requestedBy: requestContext.actorId ?? requestContext.subject })}::jsonb,
       'commerce_lifecycle_approved_fixture', 'APPROVED', ${approverA}::uuid,
       now(), now() + interval '1 hour'
     )`.execute(transaction);

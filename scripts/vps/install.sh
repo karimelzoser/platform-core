@@ -49,6 +49,9 @@ for key in \
   TEMPORAL_DB_PASSWORD \
   VALKEY_PASSWORD \
   NATS_PASSWORD \
+  AI_GATEWAY_SERVICE_TOKEN \
+  METRICS_TOKEN \
+  PLATFORM_SECRET_DEVELOPER_WEBHOOK_SIGNING_MASTER \
   KEYCLOAK_ADMIN_PASSWORD; do
   seed_if_placeholder "$key"
 done
@@ -63,8 +66,8 @@ for required in PLATFORM_DOMAIN API_DOMAIN AUTH_DOMAIN ACME_EMAIL; do
   fi
 done
 
-mkdir -p "$VPS_DIR/rendered" "${BACKUP_DIR:-$VPS_DIR/backups}"
-chmod 700 "$VPS_DIR/rendered" "${BACKUP_DIR:-$VPS_DIR/backups}"
+mkdir -p "$VPS_DIR/rendered" "${BACKUP_DIR:-$VPS_DIR/backups}" "$VPS_DIR/ops-state"
+chmod 700 "$VPS_DIR/rendered" "${BACKUP_DIR:-$VPS_DIR/backups}" "$VPS_DIR/ops-state"
 
 export PLATFORM_ORIGIN="https://${PLATFORM_DOMAIN}"
 envsubst '$PLATFORM_ORIGIN' <"$VPS_DIR/keycloak-realm.template.json" >"$VPS_DIR/rendered/keycloak-realm.json"
@@ -92,7 +95,7 @@ compose up --abort-on-container-exit migrate
 printf '%s\n' 'Starting application services and TLS edge...'
 compose up -d api worker ai-gateway web caddy
 
-"$SCRIPT_DIR/smoke.sh"
+SMOKE_MODE=public "$SCRIPT_DIR/smoke.sh"
 
 cat <<EOF
 
@@ -104,4 +107,7 @@ Identity:    https://${AUTH_DOMAIN}/realms/platform/.well-known/openid-configura
 Initial Keycloak admin username: ${KEYCLOAK_ADMIN_USERNAME:-platform-admin}
 The admin password is stored only in docker/vps/.env on this VPS.
 Create the first real Keycloak user, then use the application organization bootstrap flow.
+Next: enable scheduled backups + monthly restore drill (ops/systemd/ or
+ops/cron/, docs/DEPLOYMENT_AND_DR.md) and configure offsite copy +
+encryption. Until then there is no disaster recovery, only a stack.
 EOF

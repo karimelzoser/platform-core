@@ -73,6 +73,57 @@ export interface CustomerListItem {
   updatedAt: Date;
 }
 
+/** List row: identity plus the contact/tag summary operators scan by. */
+export interface CustomerListRow extends CustomerListItem {
+  primaryContact: { channel: CustomerContactChannel; value: string } | null;
+  tags: readonly string[];
+}
+
+export type CustomerListStatus = 'ACTIVE' | 'BLOCKED' | 'ARCHIVED';
+
+export interface CustomerListQuery {
+  search?: string | undefined;
+  status?: CustomerListStatus | undefined;
+  tagId?: string | undefined;
+  segmentId?: string | undefined;
+  limit?: number | undefined;
+  offset?: number | undefined;
+}
+
+export interface CustomerListPage {
+  items: readonly CustomerListRow[];
+  /** Exact filtered total — pagination is never silently truncated. */
+  total: number;
+  limit: number;
+  offset: number;
+  nextOffset: number | undefined;
+}
+
+const customerListQuerySchema = z.object({
+  search: z.string().trim().min(1).max(200).optional(),
+  // MERGED customers are identity history, never list rows.
+  status: z.enum(['ACTIVE', 'BLOCKED', 'ARCHIVED']).optional(),
+  tagId: z.guid().optional(),
+  segmentId: z.guid().optional(),
+  limit: z.number().int().min(1).max(100).default(25),
+  offset: z.number().int().min(0).max(100_000).default(0),
+});
+
+/** Validated, bounded list query. Throws on any out-of-bounds input. */
+export function normalizeCustomerListQuery(
+  input: CustomerListQuery = {},
+): z.output<typeof customerListQuerySchema> {
+  const search = input.search?.trim();
+  const parsed = customerListQuerySchema.parse({ ...input, search: search || undefined });
+  if (parsed.search === undefined) delete parsed.search;
+  return parsed;
+}
+
+/** ILIKE pattern with wildcards escaped; pair with `escape '\'` in SQL. */
+export function customerSearchPattern(search: string): string {
+  return `%${search.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
+}
+
 export interface CustomerDetail extends CustomerListItem {
   preferredLanguage: string | null;
   timezone: string | null;
@@ -250,6 +301,7 @@ export class CustomerService {
         permission: 'crm.customers.write',
         risk: 'LOW',
         resource: () => ({ type: 'customer', id: customerId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'crm.customer.created',
           data: (_commandInput, result) => ({ customerId: result.customerId }),
@@ -338,14 +390,73 @@ export class CustomerService {
     );
   }
 
+  /**
+   * Customer list: search across name/company and active contact points
+   * (email/phone, local-format digits included), filter by status, tag
+   * and segment membership. Returns the exact filtered total with the
+   * page so truncation is always explicit. RLS scopes the tenant; the
+   * lateral contact/tag lookups run only for the returned page.
+   */
   public async list(
     context: TenantRequestContext,
-    input: { search?: string; limit?: number; offset?: number } = {},
-  ): Promise<{ items: readonly CustomerListItem[]; nextOffset: number | undefined }> {
-    const limit = Math.min(Math.max(input.limit ?? 25, 1), 100);
-    const offset = Math.max(input.offset ?? 0, 0);
-    const search = input.search?.trim() || null;
+    input: CustomerListQuery = {},
+  ): Promise<CustomerListPage> {
+    const query = normalizeCustomerListQuery(input);
+    const pattern = query.search ? customerSearchPattern(query.search) : null;
+    const digits =
+      query.search && /^[+()\-.\s\d]+$/.test(query.search) ? query.search.replace(/\D/g, '') : null;
+    const phoneDigits = digits && digits.length >= 4 ? digits : null;
+    const status = query.status ?? null;
+    const tagId = query.tagId ?? null;
+    const segmentId = query.segmentId ?? null;
     return withTenantTransaction(this.database, context, async (transaction) => {
+      const where = sql`
+        where customer.status <> 'MERGED'
+          and (${status}::text is null or customer.status = ${status})
+          and (
+            ${tagId}::uuid is null
+            or exists (
+              select 1 from crm.customer_tags as customer_tag
+              where customer_tag.tenant_id = customer.tenant_id
+                and customer_tag.customer_id = customer.id
+                and customer_tag.tag_id = ${tagId}::uuid
+            )
+          )
+          and (
+            ${segmentId}::uuid is null
+            or exists (
+              select 1 from crm.segment_memberships as membership
+              where membership.tenant_id = customer.tenant_id
+                and membership.customer_id = customer.id
+                and membership.segment_id = ${segmentId}::uuid
+            )
+          )
+          and (
+            ${pattern}::text is null
+            or coalesce(customer.display_name, '') ilike ${pattern} escape '\\'
+            or coalesce(customer.first_name, '') ilike ${pattern} escape '\\'
+            or coalesce(customer.last_name, '') ilike ${pattern} escape '\\'
+            or coalesce(customer.company_name, '') ilike ${pattern} escape '\\'
+            or exists (
+              select 1 from crm.contact_points as contact
+              where contact.tenant_id = customer.tenant_id
+                and contact.customer_id = customer.id
+                and contact.status = 'ACTIVE'
+                and (
+                  contact.normalized_value ilike ${pattern} escape '\\'
+                  or contact.value_original ilike ${pattern} escape '\\'
+                  or (
+                    ${phoneDigits}::text is not null
+                    and regexp_replace(contact.normalized_value, '[^0-9]', '', 'g')
+                      like '%' || ${phoneDigits} || '%'
+                  )
+                )
+            )
+          )`;
+      const counted = await sql<{ total: number }>`
+        select count(*)::integer as total from crm.customers as customer ${where}`.execute(
+        transaction,
+      );
       const result = await sql<{
         id: string;
         display_name: string | null;
@@ -354,22 +465,50 @@ export class CustomerService {
         company_name: string | null;
         status: string;
         updated_at: Date;
-      }>`select id, display_name, first_name, last_name, company_name, status, updated_at
-        from crm.customers
-        where status <> 'MERGED'
-          and (
-            ${search}::text is null
-            or coalesce(display_name, '') ilike '%' || ${search} || '%'
-            or coalesce(first_name, '') ilike '%' || ${search} || '%'
-            or coalesce(last_name, '') ilike '%' || ${search} || '%'
-            or coalesce(company_name, '') ilike '%' || ${search} || '%'
-          )
-        order by updated_at desc, id desc
-        limit ${limit + 1} offset ${offset}`.execute(transaction);
-      const hasMore = result.rows.length > limit;
+        primary_contact_channel: CustomerContactChannel | null;
+        primary_contact_value: string | null;
+        tag_names: string[];
+      }>`select customer.id, customer.display_name, customer.first_name, customer.last_name,
+          customer.company_name, customer.status, customer.updated_at,
+          primary_contact.channel as primary_contact_channel,
+          primary_contact.value_original as primary_contact_value,
+          coalesce(tag_list.names, '{}'::text[]) as tag_names
+        from crm.customers as customer
+        left join lateral (
+          select contact.channel, contact.value_original
+          from crm.contact_points as contact
+          where contact.tenant_id = customer.tenant_id
+            and contact.customer_id = customer.id
+            and contact.status = 'ACTIVE'
+          order by contact.is_primary desc, contact.created_at, contact.id
+          limit 1
+        ) as primary_contact on true
+        left join lateral (
+          select array_agg(tag.name order by lower(tag.name)) as names
+          from crm.customer_tags as customer_tag
+          join crm.tags as tag
+            on tag.tenant_id = customer_tag.tenant_id and tag.id = customer_tag.tag_id
+          where customer_tag.tenant_id = customer.tenant_id
+            and customer_tag.customer_id = customer.id
+        ) as tag_list on true
+        ${where}
+        order by customer.updated_at desc, customer.id desc
+        limit ${query.limit} offset ${query.offset}`.execute(transaction);
+      const total = counted.rows[0]?.total ?? 0;
       return {
-        items: result.rows.slice(0, limit).map(toListItem),
-        nextOffset: hasMore ? offset + limit : undefined,
+        items: result.rows.map((row) => ({
+          ...toListItem(row),
+          primaryContact:
+            row.primary_contact_channel && row.primary_contact_value
+              ? { channel: row.primary_contact_channel, value: row.primary_contact_value }
+              : null,
+          tags: row.tag_names,
+        })),
+        total,
+        limit: query.limit,
+        offset: query.offset,
+        nextOffset:
+          query.offset + result.rows.length < total ? query.offset + query.limit : undefined,
       };
     });
   }
@@ -397,6 +536,7 @@ export class CustomerService {
         permission: 'crm.tags.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'crm.tag', id: tagId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'crm.tag.created',
           data: (_commandInput, result) => ({ tagId: result.tagId }),
@@ -539,6 +679,7 @@ export class CustomerService {
         permission: 'crm.segments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'crm.segment', id: segmentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'crm.segment.created',
           data: (_commandInput, result) => ({ segmentId: result.segmentId, mode: 'STATIC' }),
@@ -572,6 +713,7 @@ export class CustomerService {
         permission: 'crm.segments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'crm.segment', id: segmentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'crm.segment.dynamic.created',
           data: (_input, result) => result,
@@ -1322,7 +1464,8 @@ export function customerExportCsv(rows: readonly CustomerExportRow[]): string {
 
 function csvCell(value: string | null): string {
   const plain = value ?? '';
-  const safe = /^[=+\-@\t\r]/.test(plain) ? `'${plain}` : plain;
+  // Leading whitespace does not disarm a formula in spreadsheet importers.
+  const safe = /^\s*[=+\-@\t\r|]/.test(plain) ? `'${plain}` : plain;
   return `"${safe.replaceAll('"', '""')}"`;
 }
 
