@@ -78,7 +78,7 @@ async function main(): Promise<void> {
     };
     const slaDecider: TenantRequestContext = {
       ...contextAApprover,
-      permissions: ['policy.approvals.decide'],
+      permissions: ['policy.approvals.decide', 'tickets.sla.manage'],
     };
     const approval = await approvals.requestSlaPolicy(slaRequester, {
       name: 'High priority lifecycle',

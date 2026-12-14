@@ -253,7 +253,9 @@ async function main(): Promise<void> {
         { ...offerInput, expiresAt: new Date(offerExpiresAt.getTime() + 60 * 60 * 1000) },
         offerApproval,
       ),
-      /approval_digest_mismatch/i,
+      // A digest-mismatched approval is not executable: the executor
+      // persists a fresh digest-bound request and answers approval_required.
+      /Approval required for recovery\.offer\.create/,
     );
 
     const offer = await recovery.createOffer(

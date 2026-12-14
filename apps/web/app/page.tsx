@@ -43,16 +43,16 @@ export default async function HomePage({ searchParams }: PageProps) {
         </p>
       ) : null}
       <div className="identity-role-list">
-        <Link className="ds-button ds-button--primary" href="/auth/login">
+        <Link className="ds-button ds-button--primary" href="/auth/login" prefetch={false}>
           {t('common.signIn')}
         </Link>
-        <Link className="ds-button ds-button--secondary" href="/organizations">
+        <Link className="ds-button ds-button--secondary" href="/organizations" prefetch={false}>
           {t('home.organizations')}
         </Link>
       </div>
       <nav aria-label={t('home.primaryOperations')} className="surface-grid">
         {primarySurfaces.map(([slug, label]) => (
-          <Link className="surface-link" href={`/${slug}`} key={slug}>
+          <Link className="surface-link" href={`/${slug}`} key={slug} prefetch={false}>
             {t(label)}
           </Link>
         ))}

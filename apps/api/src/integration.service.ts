@@ -993,7 +993,7 @@ export class IntegrationService {
         left join integrations.secret_references as secret
           on secret.tenant_id = connection.tenant_id and secret.id = connection.secret_reference_id
         where connection.id = ${connectionId}::uuid
-        for share`.execute(transaction);
+        for share of connection`.execute(transaction);
       return result.rows[0];
     });
     if (!target?.reference) throw new Error('Connection was not found or has no secret reference');

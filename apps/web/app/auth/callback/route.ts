@@ -10,6 +10,8 @@ import {
   secureCookie,
 } from '../oidc';
 
+const RETRY_COOKIE = 'platform_auth_retry';
+
 export async function GET(request: NextRequest) {
   let runtime;
   try {
@@ -26,6 +28,21 @@ export async function GET(request: NextRequest) {
 
   if (error) return failure(runtime.publicOrigin, 'provider');
   if (!state || !expectedState || state !== expectedState || !code || !verifier) {
+    // State cookie was overwritten (prefetch/double-click/two tabs) or lost.
+    // Self-heal once: restart login; the Keycloak SSO session re-authenticates
+    // silently and the fresh state matches. Capped by a short-lived cookie so
+    // a genuinely broken cookie jar cannot loop.
+    if (!request.cookies.get(RETRY_COOKIE)?.value) {
+      const retry = NextResponse.redirect(new URL('/auth/login', runtime.publicOrigin), 303);
+      retry.cookies.set(RETRY_COOKIE, '1', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: secureCookie(runtime),
+        path: '/auth',
+        maxAge: 120,
+      });
+      return retry;
+    }
     return failure(runtime.publicOrigin, 'state');
   }
 
@@ -73,4 +90,5 @@ function failure(origin: URL, code: 'provider' | 'state' | 'exchange') {
 function clearTransientCookies(response: NextResponse): void {
   response.cookies.set(STATE_COOKIE, '', { path: '/auth', maxAge: 0 });
   response.cookies.set(VERIFIER_COOKIE, '', { path: '/auth', maxAge: 0 });
+  response.cookies.set(RETRY_COOKIE, '', { path: '/auth', maxAge: 0 });
 }

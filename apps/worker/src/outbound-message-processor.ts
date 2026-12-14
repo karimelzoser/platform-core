@@ -115,7 +115,7 @@ export class OutboundMessageProcessor {
             and secret.state in ('ACTIVE', 'ROTATING')
           where message.id = ${message.id}::uuid
             and message.delivery_claimed_by = ${this.workerId}
-          for share`.execute(transaction);
+          for share of message, conversation, connection`.execute(transaction);
         const claimedRoute = route.rows[0];
         if (!claimedRoute?.provider_conversation_id)
           throw new Error('Outbound message has no dispatchable provider conversation');

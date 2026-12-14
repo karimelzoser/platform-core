@@ -394,6 +394,20 @@ export class IdentityController {
 }
 
 function parsedObject(body: unknown): Record<string, unknown> {
+  // API bootstrap parses application/json as a raw Buffer (see main.ts);
+  // every controller must decode it. Treating the Buffer as an object made
+  // every identity POST fail with "<field> is required".
+  if (Buffer.isBuffer(body)) {
+    try {
+      const parsed: unknown = JSON.parse(body.toString('utf8'));
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('JSON object required');
+      }
+      return parsed as Record<string, unknown>;
+    } catch {
+      throw new BadRequestException('JSON object body is required');
+    }
+  }
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new BadRequestException('JSON object body is required');
   }

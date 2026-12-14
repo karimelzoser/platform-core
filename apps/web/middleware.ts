@@ -95,6 +95,16 @@ export async function middleware(request: NextRequest) {
 }
 
 function loginRedirect(request: NextRequest, clearSession = false) {
+  // Link prefetch (RSC) of a protected page must not redirect into
+  // /auth/login: following that redirect mints fresh OIDC state/verifier
+  // cookies and races the user's real sign-in. Answer 401 instead.
+  if (
+    request.headers.get('next-router-prefetch') === '1' ||
+    request.headers.get('sec-purpose')?.includes('prefetch') ||
+    request.headers.get('purpose') === 'prefetch'
+  ) {
+    return new NextResponse(null, { status: 401 });
+  }
   const login = request.nextUrl.clone();
   login.pathname = '/auth/login';
   login.search = '';

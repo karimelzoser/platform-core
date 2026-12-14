@@ -96,7 +96,7 @@ export class IntegrationSyncProcessor {
           where run.id = ${run.id}::uuid
             and run.claimed_by = ${this.workerId}
             and connection.status in ('CONNECTED', 'DEGRADED')
-          for share`.execute(transaction);
+          for share of run, connection`.execute(transaction);
         const route = result.rows[0];
         if (!route?.reference) throw new Error('Sync run has no dispatchable connection');
         return {
