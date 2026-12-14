@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { enumLabel } from '../../i18n/enums';
+import { formatDateTime, formatMoneyMinor, formatNumber } from '../../i18n/locale';
+import { translatePlural, type MessageKey } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import {
   EmptyState,
   MetricCard,
@@ -8,10 +12,25 @@ import {
   StatusBadge,
   SurfaceCard,
 } from '../../ui-primitives';
+import { ApprovalActionForm } from '../../approval-action-form';
 import { createRecoveryOffer, dispatchRecoveryAttempt, markRecoveryAttributed } from '../actions';
 import { platformRequest } from '../platform-api';
 
-export const metadata: Metadata = { title: 'Recovery Opportunity | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('recovery.detailTitle')} | ${t('shell.brand')}` };
+}
+
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  detected: 'recovery.done.detected',
+  message_queued: 'recovery.done.messageQueued',
+  attributed: 'recovery.done.attributed',
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  failed: 'common.message.failed',
+  waiting_approval: 'common.message.waitingApproval',
+};
 export const dynamic = 'force-dynamic';
 
 interface RecoveryDetail {
@@ -83,6 +102,8 @@ interface PageProps {
 export default async function RecoveryDetailPage({ params, searchParams }: PageProps) {
   const { opportunityId } = await params;
   const { message } = await searchParams;
+  const { locale, t } = await getTranslations();
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const result = await platformRequest<RecoveryDetail>(
     `/v1/recovery/${encodeURIComponent(opportunityId)}`,
   );
@@ -90,11 +111,11 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
     return (
       <PageShell>
         <EmptyState
-          title="Recovery opportunity is unavailable"
-          description={failureMessage(result)}
+          title={t('recovery.detailUnavailableTitle')}
+          description={t(failureMessage(result))}
           action={
             <a className="ds-button ds-button--secondary" href="/recovery">
-              Back to recovery
+              {t('recovery.backToRecovery')}
             </a>
           }
         />
@@ -111,71 +132,98 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
     <PageShell aria-labelledby="recovery-detail-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="RECOVERY OPPORTUNITY"
+          eyebrow={t('recovery.detailEyebrow')}
           title={<span id="recovery-detail-title">{detail.orderNumber}</span>}
-          description={`Recovery for ${detail.customerName}. Source order ${shortId(detail.sourceOrderId)} remains canonical; no duplicate cart or customer state is created.`}
+          description={t('recovery.detailIntro', { name: detail.customerName })}
           actions={
             <a className="ds-button ds-button--secondary" href="/recovery">
-              Recovery queue
+              {t('recovery.queueLink')}
             </a>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
         <div className="ds-metric-grid">
-          <MetricCard label="Status" value={detail.status} />
           <MetricCard
-            label="Potential value"
-            value={`${formatMoney(detail.potentialValueMinor)} ${detail.currency}`}
+            label={t('common.status')}
+            value={enumLabel(locale, 'recoveryStatus', detail.status)}
           />
-          <MetricCard label="Attempts" value={detail.attempts.length} />
-          <MetricCard label="Consent-ready channels" value={eligiblePreferenceCount} />
+          <MetricCard
+            label={t('recovery.metric.potential')}
+            value={formatMoneyMinor(locale, detail.potentialValueMinor, detail.currency)}
+          />
+          <MetricCard
+            label={t('recovery.column.attempts')}
+            value={formatNumber(locale, detail.attempts.length)}
+          />
+          <MetricCard
+            label={t('recovery.metric.consentChannels')}
+            value={formatNumber(locale, eligiblePreferenceCount)}
+          />
         </div>
 
         <SurfaceCard>
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">ELIGIBILITY</p>
-                <h2>Recovery state</h2>
+                <p className="ds-eyebrow">{t('recovery.eligibilityEyebrow')}</p>
+                <h2>{t('recovery.stateHeading')}</h2>
               </div>
-              <StatusBadge tone={statusTone(detail.status)}>{detail.status}</StatusBadge>
+              <StatusBadge tone={statusTone(detail.status)}>
+                {enumLabel(locale, 'recoveryStatus', detail.status)}
+              </StatusBadge>
             </div>
             <dl className="ds-detail-list">
               <div>
-                <dt>Source order</dt>
+                <dt>{t('recovery.sourceOrder')}</dt>
                 <dd>
-                  {detail.orderNumber} · {detail.sourceOrderStatus}
+                  <bdi>{detail.orderNumber}</bdi> ·{' '}
+                  {enumLabel(locale, 'orderStatus', detail.sourceOrderStatus)}
                 </dd>
               </div>
               <div>
-                <dt>Eligible</dt>
-                <dd>{formatDate(detail.eligibleAt)}</dd>
+                <dt>{t('recovery.eligible')}</dt>
+                <dd>{formatDateTime(locale, detail.eligibleAt)}</dd>
               </div>
               <div>
-                <dt>Expires</dt>
-                <dd>{formatDate(detail.expiresAt)}</dd>
+                <dt>{t('common.expires')}</dt>
+                <dd>{formatDateTime(locale, detail.expiresAt)}</dd>
               </div>
               <div>
-                <dt>Workflow identity</dt>
+                <dt>{t('recovery.workflowIdentity')}</dt>
                 <dd>
                   <code>{detail.temporalWorkflowId}</code>
                 </dd>
               </div>
               <div>
-                <dt>Suppression</dt>
+                <dt>{t('recovery.suppression')}</dt>
                 <dd>
-                  {detail.suppressionCode ?? 'None'}
-                  {detail.suppressionReason ? ` · ${detail.suppressionReason}` : ''}
+                  {detail.suppressionCode ? (
+                    <code>{detail.suppressionCode}</code>
+                  ) : (
+                    t('common.none')
+                  )}
+                  {detail.suppressionReason ? (
+                    <>
+                      {' · '}
+                      <bdi>{detail.suppressionReason}</bdi>
+                    </>
+                  ) : null}
                 </dd>
               </div>
               <div>
-                <dt>Recovered order</dt>
-                <dd>{detail.recoveredOrderId ?? 'Not attributed'}</dd>
+                <dt>{t('recovery.recoveredOrder')}</dt>
+                <dd>
+                  {detail.recoveredOrderId ? (
+                    <code>{detail.recoveredOrderId}</code>
+                  ) : (
+                    t('recovery.notAttributed')
+                  )}
+                </dd>
               </div>
             </dl>
           </Stack>
@@ -185,10 +233,10 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">CONSENT & CHANNELS</p>
-                <h2>Dispatch readiness</h2>
+                <p className="ds-eyebrow">{t('recovery.consentEyebrow')}</p>
+                <h2>{t('recovery.readinessHeading')}</h2>
               </div>
-              <StatusBadge tone="info">CRM + Messaging</StatusBadge>
+              <StatusBadge tone="info">{t('recovery.crmMessaging')}</StatusBadge>
             </div>
             {detail.preferences.length ? (
               <div className="identity-role-list">
@@ -201,25 +249,30 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
                         : 'warning'
                     }
                   >
-                    {preference.channel} · {preference.status}
-                    {preference.suppressedUntil ? ' · temporarily suppressed' : ''}
+                    {enumLabel(locale, 'channel', preference.channel)} ·{' '}
+                    {enumLabel(locale, 'consentStatus', preference.status)}
+                    {preference.suppressedUntil ? ` · ${t('recovery.temporarilySuppressed')}` : ''}
                   </StatusBadge>
                 ))}
               </div>
             ) : (
               <EmptyState
-                title="No communication preference evidence"
-                description="Recovery outreach is blocked until verified opt-in exists for a dispatchable channel."
+                title={t('recovery.noPreferenceTitle')}
+                description={t('recovery.noPreferenceDescription')}
               />
             )}
             {detail.conversations.length ? (
               <p className="identity-muted">
-                {detail.conversations.length} dispatchable customer conversation(s) are available.
+                {translatePlural(
+                  locale,
+                  'recovery.conversationsAvailable',
+                  detail.conversations.length,
+                )}
               </p>
             ) : (
               <EmptyState
-                title="No dispatchable conversation"
-                description="Connect a supported messaging provider and establish the customer conversation before sending recovery outreach."
+                title={t('recovery.noConversationTitle')}
+                description={t('recovery.noConversationDescription')}
               />
             )}
           </Stack>
@@ -229,53 +282,59 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">OFFER</p>
-                <h2>Recovery incentive</h2>
+                <p className="ds-eyebrow">{t('recovery.offerEyebrow')}</p>
+                <h2>{t('recovery.offerHeading')}</h2>
               </div>
-              <StatusBadge tone="warning">High-risk change</StatusBadge>
+              <StatusBadge tone="warning">{t('common.highRiskChange')}</StatusBadge>
             </div>
-            <p className="identity-muted">
-              This records recovery offer terms and a code snapshot. It does not claim to provision
-              a provider coupon; production connector/configuration work owns provider-side
-              materialization.
-            </p>
-            <form action={createRecoveryOffer} className="identity-form">
+            <p className="identity-muted">{t('recovery.offerNote')}</p>
+            <ApprovalActionForm
+              action={createRecoveryOffer}
+              approvalAction="recovery.offer.create"
+              resourceId={detail.id}
+              className="identity-form"
+              submitLabel={t('recovery.createOffer')}
+              finishLabel={t('recovery.createOfferNow')}
+              submitClassName="ds-button ds-button--secondary"
+            >
               <input type="hidden" name="opportunityId" value={detail.id} />
               <div className="identity-form-grid">
                 <div className="identity-field">
-                  <label htmlFor="recovery-offer-type">Offer type</label>
+                  <label htmlFor="recovery-offer-type">{t('recovery.offerType')}</label>
                   <select id="recovery-offer-type" name="offerType" defaultValue="PERCENT" required>
-                    <option value="PERCENT">Percent</option>
-                    <option value="FIXED">Fixed amount</option>
-                    <option value="FREE_SHIPPING">Free shipping</option>
+                    <option value="PERCENT">{enumLabel(locale, 'offerType', 'PERCENT')}</option>
+                    <option value="FIXED">{enumLabel(locale, 'offerType', 'FIXED')}</option>
+                    <option value="FREE_SHIPPING">
+                      {enumLabel(locale, 'offerType', 'FREE_SHIPPING')}
+                    </option>
                   </select>
                 </div>
                 <NumberField
                   id="recovery-offer-percent"
                   name="percentBasisPoints"
-                  label="Percent basis points"
+                  label={t('recovery.percentBps')}
                   value={500}
                 />
                 <NumberField
                   id="recovery-offer-amount"
                   name="amountMinor"
-                  label="Fixed amount (minor units)"
+                  label={t('recovery.fixedAmountMinor')}
                   value={100}
                 />
                 <TextField
                   id="recovery-offer-currency"
                   name="currency"
-                  label="Currency"
+                  label={t('common.currency')}
                   value={detail.currency}
                 />
                 <TextField
                   id="recovery-offer-code"
                   name="code"
-                  label="Code snapshot"
+                  label={t('recovery.codeSnapshot')}
                   value="RECOVER5"
                 />
                 <div className="identity-field">
-                  <label htmlFor="recovery-offer-expiry">Expires at</label>
+                  <label htmlFor="recovery-offer-expiry">{t('recovery.expiresAt')}</label>
                   <input
                     id="recovery-offer-expiry"
                     name="expiresAt"
@@ -283,21 +342,15 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
                     required
                   />
                 </div>
-                <TextField
-                  id="recovery-offer-approval"
-                  name="approvalId"
-                  label="Approval ID"
-                  placeholder="When required by policy"
-                />
               </div>
-              <button className="ds-button ds-button--secondary" type="submit">
-                Create offer
-              </button>
-            </form>
+            </ApprovalActionForm>
             {activeOffer ? (
               <p className="identity-muted">
-                Active offer: {activeOffer.type} {activeOffer.code ? `· ${activeOffer.code}` : ''} ·
-                expires {formatDate(activeOffer.expiresAt)}
+                {t('recovery.activeOffer', {
+                  type: enumLabel(locale, 'offerType', activeOffer.type),
+                  code: activeOffer.code ? ` · ${activeOffer.code}` : '',
+                  date: formatDateTime(locale, activeOffer.expiresAt),
+                })}
               </p>
             ) : null}
           </Stack>
@@ -307,17 +360,17 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">OUTREACH</p>
-                <h2>Queue recovery message</h2>
+                <p className="ds-eyebrow">{t('recovery.outreachEyebrow')}</p>
+                <h2>{t('recovery.queueMessageHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Canonical Messaging command</StatusBadge>
+              <StatusBadge tone="info">{t('recovery.messagingCommand')}</StatusBadge>
             </div>
             {detail.conversations.length ? (
               <form action={dispatchRecoveryAttempt} className="identity-form">
                 <input type="hidden" name="opportunityId" value={detail.id} />
                 <div className="identity-form-grid">
                   <div className="identity-field">
-                    <label htmlFor="recovery-conversation">Conversation</label>
+                    <label htmlFor="recovery-conversation">{t('recovery.conversation')}</label>
                     <select
                       id="recovery-conversation"
                       name="conversationId"
@@ -325,17 +378,18 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
                       defaultValue=""
                     >
                       <option value="" disabled>
-                        Select conversation
+                        {t('recovery.selectConversation')}
                       </option>
                       {detail.conversations.map((conversation) => (
                         <option key={conversation.id} value={conversation.id}>
-                          {conversation.channel} · {shortId(conversation.id)}
+                          {enumLabel(locale, 'channel', conversation.channel)} ·{' '}
+                          {shortId(conversation.id)}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="identity-field">
-                    <label htmlFor="recovery-channel">Channel</label>
+                    <label htmlFor="recovery-channel">{t('common.channel')}</label>
                     <select
                       id="recovery-channel"
                       name="channel"
@@ -346,41 +400,41 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
                         new Set(detail.conversations.map((conversation) => conversation.channel)),
                       ).map((channel) => (
                         <option key={channel} value={channel}>
-                          {channel}
+                          {enumLabel(locale, 'channel', channel)}
                         </option>
                       ))}
                     </select>
                   </div>
                   <div className="identity-field">
-                    <label htmlFor="recovery-offer-id">Offer</label>
+                    <label htmlFor="recovery-offer-id">{t('recovery.offer')}</label>
                     <select
                       id="recovery-offer-id"
                       name="offerId"
                       defaultValue={activeOffer?.id ?? ''}
                     >
-                      <option value="">No offer</option>
+                      <option value="">{t('recovery.noOffer')}</option>
                       {detail.offers
                         .filter((offer) => offer.status === 'ACTIVE')
                         .map((offer) => (
                           <option key={offer.id} value={offer.id}>
-                            {offer.type} {offer.code ?? ''}
+                            {enumLabel(locale, 'offerType', offer.type)} {offer.code ?? ''}
                           </option>
                         ))}
                     </select>
                   </div>
                 </div>
                 <div className="identity-field">
-                  <label htmlFor="recovery-body">Message body</label>
+                  <label htmlFor="recovery-body">{t('recovery.messageBody')}</label>
                   <textarea
                     id="recovery-body"
                     name="body"
                     required
                     rows={4}
-                    defaultValue="You left items waiting in your order. Complete your purchase when you're ready."
+                    defaultValue={t('recovery.defaultMessage')}
                   />
                 </div>
                 <button className="ds-button ds-button--primary" type="submit">
-                  Queue recovery outreach
+                  {t('recovery.queueOutreach')}
                 </button>
               </form>
             ) : null}
@@ -391,15 +445,15 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">ATTRIBUTION</p>
-                <h2>Link recovered order</h2>
+                <p className="ds-eyebrow">{t('recovery.attributionEyebrow')}</p>
+                <h2>{t('recovery.linkOrderHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Measured revenue</StatusBadge>
+              <StatusBadge tone="info">{t('recovery.measuredRevenue')}</StatusBadge>
             </div>
             <form action={markRecoveryAttributed} className="identity-form identity-form--inline">
               <input type="hidden" name="opportunityId" value={detail.id} />
               <div className="identity-field">
-                <label htmlFor="recovered-order-id">Recovered order ID</label>
+                <label htmlFor="recovered-order-id">{t('recovery.recoveredOrderId')}</label>
                 <input
                   id="recovered-order-id"
                   name="recoveredOrderId"
@@ -408,14 +462,10 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
                 />
               </div>
               <button className="ds-button ds-button--secondary" type="submit">
-                Attribute recovery
+                {t('recovery.attribute')}
               </button>
             </form>
-            <p className="identity-muted">
-              Same-order conversion and distinct recovered orders are supported. Attribution still
-              requires the same tenant, store, customer, currency, a dispatched attempt, and the
-              policy attribution window.
-            </p>
+            <p className="identity-muted">{t('recovery.attributionNote')}</p>
           </Stack>
         </SurfaceCard>
 
@@ -423,37 +473,41 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">ATTEMPTS</p>
-                <h2 id="recovery-outreach-history-title">Outreach history</h2>
+                <p className="ds-eyebrow">{t('recovery.attemptsEyebrow')}</p>
+                <h2 id="recovery-outreach-history-title">{t('recovery.historyHeading')}</h2>
               </div>
-              <StatusBadge tone="neutral">{detail.attempts.length}</StatusBadge>
+              <StatusBadge tone="neutral">
+                {formatNumber(locale, detail.attempts.length)}
+              </StatusBadge>
             </div>
             {detail.attempts.length ? (
               <div className="identity-table-wrap">
-                <table className="identity-table" aria-label="Recovery outreach history">
+                <table className="identity-table" aria-label={t('recovery.historyLabel')}>
                   <thead>
                     <tr>
                       <th>#</th>
-                      <th>Channel</th>
-                      <th>Status</th>
-                      <th>Queued</th>
-                      <th>Message</th>
+                      <th>{t('common.channel')}</th>
+                      <th>{t('common.status')}</th>
+                      <th>{t('recovery.column.queued')}</th>
+                      <th>{t('recovery.column.message')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {detail.attempts.map((attempt) => (
                       <tr key={attempt.id}>
                         <td data-label="#">{attempt.sequence}</td>
-                        <td data-label="Channel">{attempt.channel}</td>
-                        <td data-label="Status">
+                        <td data-label={t('common.channel')}>
+                          {enumLabel(locale, 'channel', attempt.channel)}
+                        </td>
+                        <td data-label={t('common.status')}>
                           <StatusBadge tone={statusTone(attempt.status)}>
-                            {attempt.status}
+                            {enumLabel(locale, 'attemptStatus', attempt.status)}
                           </StatusBadge>
                         </td>
-                        <td data-label="Queued">
-                          {attempt.queuedAt ? formatDate(attempt.queuedAt) : '—'}
+                        <td data-label={t('recovery.column.queued')}>
+                          {attempt.queuedAt ? formatDateTime(locale, attempt.queuedAt) : '—'}
                         </td>
-                        <td data-label="Message">
+                        <td data-label={t('recovery.column.message')}>
                           <code>{attempt.messageId ? shortId(attempt.messageId) : '—'}</code>
                         </td>
                       </tr>
@@ -463,8 +517,8 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
               </div>
             ) : (
               <EmptyState
-                title="No recovery attempts"
-                description="Consent and channel policy are evaluated before the first message can be reserved."
+                title={t('recovery.noAttemptsTitle')}
+                description={t('recovery.noAttemptsDescription')}
               />
             )}
           </Stack>
@@ -474,16 +528,18 @@ export default async function RecoveryDetailPage({ params, searchParams }: PageP
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">TIMELINE</p>
-                <h2>Recovery evidence</h2>
+                <p className="ds-eyebrow">{t('recovery.timelineEyebrow')}</p>
+                <h2>{t('recovery.evidenceHeading')}</h2>
               </div>
-              <StatusBadge tone="neutral">Append-only</StatusBadge>
+              <StatusBadge tone="neutral">{t('recovery.appendOnly')}</StatusBadge>
             </div>
             <ol className="detail-list">
               {detail.timeline.map((event, index) => (
                 <li key={`${event.eventType}-${event.occurredAt}-${String(index)}`}>
-                  <strong>{event.eventType}</strong>
-                  <span>{formatDate(event.occurredAt)}</span>
+                  <strong>
+                    <code>{event.eventType}</code>
+                  </strong>
+                  <span>{formatDateTime(locale, event.occurredAt)}</span>
                 </li>
               ))}
             </ol>
@@ -534,10 +590,10 @@ function NumberField({
   );
 }
 
-function failureMessage(result: { kind: string; detail?: string }) {
-  if (result.kind === 'authentication_required') return 'Sign in and select an organization.';
-  if (result.kind === 'configuration_error') return 'The server API is not configured.';
-  return result.detail ?? 'The recovery opportunity could not be loaded.';
+function failureMessage(result: { kind: string }): MessageKey {
+  if (result.kind === 'authentication_required') return 'common.message.signIn';
+  if (result.kind === 'configuration_error') return 'common.message.notConfigured';
+  return 'recovery.unavailableDescription';
 }
 
 function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
@@ -545,14 +601,6 @@ function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' 
   if (['FAILED', 'SUPPRESSED', 'CANCELLED'].includes(status)) return 'danger';
   if (['ELIGIBLE', 'ACTIVE', 'QUEUED', 'RESERVED'].includes(status)) return 'warning';
   return 'neutral';
-}
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleString();
-}
-
-function formatMoney(value: number) {
-  return new Intl.NumberFormat('en-US').format(value / 100);
 }
 
 function shortId(value: string) {

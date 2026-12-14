@@ -1,25 +1,27 @@
 'use client';
 import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useTranslations } from '../../i18n/client';
 import { createTemplate, type TemplateState } from './actions';
 const initial: TemplateState = {};
 export function TemplateForm() {
+  const { t } = useTranslations();
   const [state, action] = useActionState(createTemplate, initial);
   return (
     <form action={action} className="customer-form">
       <label>
-        Name
+        {t('templates.name')}
         <input name="name" maxLength={100} required />
       </label>
       <label>
-        Language
+        {t('templates.language')}
         <select name="locale" defaultValue="en">
           <option value="en">English</option>
-          <option value="ar">Arabic</option>
+          <option value="ar">العربية</option>
         </select>
       </label>
       <label>
-        Body
+        {t('templates.body')}
         <textarea name="body" maxLength={20000} required />
       </label>
       {state.error ? (
@@ -29,7 +31,7 @@ export function TemplateForm() {
       ) : null}
       {state.created ? (
         <p className="merge-success" role="status">
-          Template created. Refresh to use it.
+          {t('templates.created')}
         </p>
       ) : null}
       <Submit />
@@ -37,10 +39,11 @@ export function TemplateForm() {
   );
 }
 function Submit() {
+  const { t } = useTranslations();
   const { pending } = useFormStatus();
   return (
     <button className="action" type="submit" disabled={pending}>
-      {pending ? 'Saving…' : 'Create template'}
+      {pending ? t('templates.saving') : t('templates.create')}
     </button>
   );
 }

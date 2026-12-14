@@ -1,5 +1,15 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { cookies } from 'next/headers';
+import { enumLabel } from '../i18n/enums';
+import { formatDateTime, formatMoneyMinor, type Locale } from '../i18n/locale';
+import type { MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('orders.title')} | ${t('shell.brand')}` };
+}
 
 export const dynamic = 'force-dynamic';
 
@@ -25,6 +35,7 @@ interface StoreItem {
 }
 
 export default async function OrdersPage() {
+  const { locale, t } = await getTranslations();
   const [orders, stores] = await Promise.all([loadOrders(), loadStores()]);
   const storeNames = new Map(
     stores.kind === 'success' ? stores.items.map((store) => [store.id, store.name] as const) : [],
@@ -33,22 +44,23 @@ export default async function OrdersPage() {
     <main className="customers-page">
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">COMMERCE</p>
-          <h1>Orders</h1>
-          <p>
-            Canonical, tenant-isolated order operations with confirmation, duplicate protection,
-            guarded changes, cancellation, and provider synchronization.
-          </p>
+          <p className="eyebrow">{t('orders.eyebrow')}</p>
+          <h1>{t('orders.title')}</h1>
+          <p>{t('orders.description')}</p>
         </div>
       </header>
 
       {stores.kind === 'success' && stores.items.length ? (
-        <section className="order-summary-strip" aria-label="Connected canonical stores">
+        <section className="order-summary-strip" aria-label={t('orders.storesLabel')}>
           {stores.items.map((store) => (
             <div className="order-summary-metric" key={store.id}>
-              <strong>{store.name}</strong>
-              <span>{store.status}</span>
-              <small>{store.defaultCurrency}</small>
+              <strong>
+                <bdi>{store.name}</bdi>
+              </strong>
+              <span>{enumLabel(locale, 'storeStatus', store.status)}</span>
+              <small>
+                <bdi>{store.defaultCurrency}</bdi>
+              </small>
             </div>
           ))}
         </section>
@@ -57,13 +69,13 @@ export default async function OrdersPage() {
       {orders.kind === 'success' ? (
         orders.items.length ? (
           <section className="customer-card customer-card-wide order-list-card">
-            <div className="order-table" role="table" aria-label="Orders">
+            <div className="order-table" role="table" aria-label={t('orders.listLabel')}>
               <div className="order-table-row order-table-head" role="row">
-                <span role="columnheader">Order</span>
-                <span role="columnheader">Store</span>
-                <span role="columnheader">Commercial state</span>
-                <span role="columnheader">Total</span>
-                <span role="columnheader">Updated</span>
+                <span role="columnheader">{t('orders.column.order')}</span>
+                <span role="columnheader">{t('common.store')}</span>
+                <span role="columnheader">{t('orders.column.commercialState')}</span>
+                <span role="columnheader">{t('orders.column.total')}</span>
+                <span role="columnheader">{t('orders.column.updated')}</span>
               </div>
               {orders.items.map((order) => (
                 <Link
@@ -72,35 +84,39 @@ export default async function OrdersPage() {
                   key={order.id}
                 >
                   <span>
-                    <strong>{order.orderNumber}</strong>
-                    <small>{order.id}</small>
-                  </span>
-                  <span>{storeNames.get(order.storeId) ?? order.storeId}</span>
-                  <span>
-                    {order.status}
+                    <strong>
+                      <bdi>{order.orderNumber}</bdi>
+                    </strong>
                     <small>
-                      {order.financialStatus} · {order.fulfillmentStatus}
+                      <bdi>{order.id}</bdi>
                     </small>
                   </span>
-                  <span>{formatMoney(order.totalMinor, order.currency)}</span>
-                  <span>{new Date(order.updatedAt).toLocaleString()}</span>
+                  <span>
+                    <bdi>{storeNames.get(order.storeId) ?? order.storeId}</bdi>
+                  </span>
+                  <span>
+                    {enumLabel(locale, 'orderStatus', order.status)}
+                    <small>
+                      {enumLabel(locale, 'financialStatus', order.financialStatus)} ·{' '}
+                      {enumLabel(locale, 'fulfillmentStatus', order.fulfillmentStatus)}
+                    </small>
+                  </span>
+                  <span>{formatMoney(locale, order.totalMinor, order.currency)}</span>
+                  <span>{formatDateTime(locale, order.updatedAt)}</span>
                 </Link>
               ))}
             </div>
           </section>
         ) : (
           <section className="state-panel customer-state">
-            <h2>No canonical orders yet</h2>
-            <p>
-              Orders appear here after provider synchronization or canonical order creation. The
-              workspace deliberately does not fabricate provider data.
-            </p>
+            <h2>{t('orders.emptyTitle')}</h2>
+            <p>{t('orders.emptyDescription')}</p>
           </section>
         )
       ) : (
         <section className="state-panel customer-state">
-          <h2>Orders unavailable</h2>
-          <p>{orders.detail}</p>
+          <h2>{t('orders.unavailableTitle')}</h2>
+          <p>{t(orders.detail)}</p>
         </section>
       )}
     </main>
@@ -108,20 +124,20 @@ export default async function OrdersPage() {
 }
 
 async function loadOrders(): Promise<
-  { kind: 'success'; items: OrderItem[] } | { kind: 'error'; detail: string }
+  { kind: 'success'; items: OrderItem[] } | { kind: 'error'; detail: MessageKey }
 > {
   const session = await sessionHeaders();
-  if (!session) return { kind: 'error', detail: 'Sign in and select an organization.' };
+  if (!session) return { kind: 'error', detail: 'common.signInFirst' };
   try {
     const response = await fetch(new URL('/v1/commerce/orders?limit=100', session.baseUrl), {
       headers: session.headers,
       cache: 'no-store',
     });
-    if (!response.ok) return { kind: 'error', detail: 'Commerce order request failed.' };
+    if (!response.ok) return { kind: 'error', detail: 'orders.error.requestFailed' };
     const payload = (await response.json()) as { items?: OrderItem[] };
     return { kind: 'success', items: Array.isArray(payload.items) ? payload.items : [] };
   } catch {
-    return { kind: 'error', detail: 'Commerce API is unavailable.' };
+    return { kind: 'error', detail: 'orders.error.apiUnavailable' };
   }
 }
 
@@ -155,8 +171,8 @@ async function sessionHeaders(): Promise<
   };
 }
 
-function formatMoney(minor: string, currency: string): string {
+function formatMoney(locale: Locale, minor: string, currency: string): string {
   const value = Number(minor);
   if (!Number.isSafeInteger(value)) return `${minor} ${currency}`;
-  return new Intl.NumberFormat('en', { style: 'currency', currency }).format(value / 100);
+  return formatMoneyMinor(locale, value, currency);
 }

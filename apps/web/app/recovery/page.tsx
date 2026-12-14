@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { enumLabel } from '../i18n/enums';
+import { formatDateTime, formatNumber } from '../i18n/locale';
+import type { MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import {
   EmptyState,
   MetricCard,
@@ -8,6 +12,7 @@ import {
   StatusBadge,
   SurfaceCard,
 } from '../ui-primitives';
+import { ApprovalActionForm } from '../approval-action-form';
 import {
   detectRecoveryOpportunity,
   expireRecoveryOpportunities,
@@ -15,7 +20,21 @@ import {
 } from './actions';
 import { platformRequest } from './platform-api';
 
-export const metadata: Metadata = { title: 'Recovery | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('recovery.title')} | ${t('shell.brand')}` };
+}
+
+/** Redirect notice codes from actions.ts -> catalog keys (never raw text). */
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  detected: 'recovery.done.detected',
+  expired: 'recovery.done.expired',
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  failed: 'common.message.failed',
+  waiting_approval: 'common.message.waitingApproval',
+};
 export const dynamic = 'force-dynamic';
 
 interface RecoveryListItem {
@@ -61,6 +80,8 @@ interface PageProps {
 
 export default async function RecoveryPage({ searchParams }: PageProps) {
   const { message } = await searchParams;
+  const { locale, t } = await getTranslations();
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const [opportunities, policies, stores] = await Promise.all([
     platformRequest<RecoveryListItem[]>('/v1/recovery'),
     platformRequest<RecoveryPolicy[]>('/v1/recovery/policies'),
@@ -70,7 +91,7 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
   if (failure) {
     return (
       <PageShell>
-        <EmptyState title="Recovery workspace is unavailable" description={failure} />
+        <EmptyState title={t('recovery.unavailableTitle')} description={t(failure)} />
       </PageShell>
     );
   }
@@ -87,45 +108,57 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
     <PageShell aria-labelledby="recovery-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="REVENUE RECOVERY"
-          title={<span id="recovery-title">Abandoned-order recovery</span>}
-          description="Detect recoverable canonical orders, enforce verified consent and cooldown policy, queue outreach through Messaging, and attribute recovered revenue without duplicating customer or order state."
+          eyebrow={t('recovery.eyebrow')}
+          title={<span id="recovery-title">{t('recovery.heading')}</span>}
+          description={t('recovery.intro')}
           actions={
             <form action={expireRecoveryOpportunities}>
               <button className="ds-button ds-button--secondary" type="submit">
-                Expire due opportunities
+                {t('recovery.expireDue')}
               </button>
             </form>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
         <div className="ds-metric-grid">
-          <MetricCard label="Active opportunities" value={active.length} />
-          <MetricCard label="Potential value" value={formatMoney(potentialValue)} />
-          <MetricCard label="Recovered value" value={formatMoney(recoveredValue)} />
-          <MetricCard label="Suppressed" value={suppressed.length} />
+          <MetricCard
+            label={t('recovery.metric.active')}
+            value={formatNumber(locale, active.length)}
+          />
+          <MetricCard
+            label={t('recovery.metric.potential')}
+            value={formatNumber(locale, potentialValue / 100)}
+          />
+          <MetricCard
+            label={t('recovery.metric.recovered')}
+            value={formatNumber(locale, recoveredValue / 100)}
+          />
+          <MetricCard
+            label={t('recovery.metric.suppressed')}
+            value={formatNumber(locale, suppressed.length)}
+          />
         </div>
 
         <SurfaceCard>
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">DISCOVERY</p>
-                <h2>Detect a recoverable order</h2>
+                <p className="ds-eyebrow">{t('recovery.discoveryEyebrow')}</p>
+                <h2>{t('recovery.detectHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Canonical Commerce order</StatusBadge>
+              <StatusBadge tone="info">{t('recovery.canonicalOrder')}</StatusBadge>
             </div>
             <form
               action={detectRecoveryOpportunity}
               className="identity-form identity-form--inline"
             >
               <div className="identity-field">
-                <label htmlFor="recovery-order-id">Draft / pending order ID</label>
+                <label htmlFor="recovery-order-id">{t('recovery.orderIdLabel')}</label>
                 <input
                   id="recovery-order-id"
                   name="orderId"
@@ -134,14 +167,10 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
                 />
               </div>
               <button className="ds-button ds-button--primary" type="submit">
-                Detect opportunity
+                {t('recovery.detect')}
               </button>
             </form>
-            <p className="identity-muted">
-              Detection never creates a second cart or customer. It references the canonical
-              Commerce order and CRM customer and assigns a deterministic workflow identity for
-              durable scheduling.
-            </p>
+            <p className="identity-muted">{t('recovery.detectNote')}</p>
           </Stack>
         </SurfaceCard>
 
@@ -149,18 +178,27 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">POLICY</p>
-                <h2>Store recovery policy</h2>
+                <p className="ds-eyebrow">{t('common.policyEyebrow')}</p>
+                <h2>{t('recovery.policyHeading')}</h2>
               </div>
-              <StatusBadge tone="warning">High-risk change</StatusBadge>
+              <StatusBadge tone="warning">{t('common.highRiskChange')}</StatusBadge>
             </div>
             {stores.data.items.length ? (
-              <form action={saveRecoveryPolicy} className="identity-form">
+              <ApprovalActionForm
+                action={saveRecoveryPolicy}
+                approvalAction="recovery.policy.upsert"
+                resourceId="recovery-policy"
+                className="identity-form"
+                submitLabel={t('recovery.savePolicy')}
+                finishLabel={t('recovery.savePolicyNow')}
+                submitClassName="ds-button ds-button--secondary"
+              >
                 <div className="identity-form-grid">
                   <FieldSelect
                     id="recovery-policy-store"
                     name="storeId"
-                    label="Store"
+                    label={t('common.store')}
+                    selectLabel={t('common.select')}
                     options={stores.data.items.map((store) => ({
                       value: store.id,
                       label: store.name,
@@ -169,27 +207,27 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
                   <FieldInput
                     id="recovery-policy-name"
                     name="name"
-                    label="Policy name"
-                    value="Standard recovery"
+                    label={t('common.policyName')}
+                    value={t('recovery.standardPolicy')}
                   />
                   <NumberField
                     id="recovery-delay"
                     name="abandonmentDelayMinutes"
-                    label="Abandonment delay (minutes)"
+                    label={t('recovery.delay')}
                     value={60}
                     min={1}
                   />
                   <NumberField
                     id="recovery-ttl"
                     name="opportunityTtlHours"
-                    label="Opportunity lifetime (hours)"
+                    label={t('recovery.ttl')}
                     value={72}
                     min={1}
                   />
                   <NumberField
                     id="recovery-attempts"
                     name="maxAttempts"
-                    label="Maximum attempts"
+                    label={t('recovery.maxAttempts')}
                     value={3}
                     min={1}
                     max={20}
@@ -197,21 +235,21 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
                   <NumberField
                     id="recovery-cooldown"
                     name="cooldownMinutes"
-                    label="Cooldown (minutes)"
+                    label={t('recovery.cooldown')}
                     value={240}
                     min={1}
                   />
                   <NumberField
                     id="recovery-attribution"
                     name="attributionWindowHours"
-                    label="Attribution window (hours)"
+                    label={t('recovery.attributionWindow')}
                     value={168}
                     min={1}
                   />
                   <NumberField
                     id="recovery-percent"
                     name="maxOfferPercentBasisPoints"
-                    label="Max discount (basis points)"
+                    label={t('recovery.maxDiscountBps')}
                     value={1000}
                     min={0}
                     max={10000}
@@ -219,19 +257,13 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
                   <NumberField
                     id="recovery-fixed"
                     name="maxOfferAmountMinor"
-                    label="Max fixed offer (minor units)"
+                    label={t('recovery.maxFixedOffer')}
                     value={0}
                     min={0}
                   />
-                  <FieldInput
-                    id="recovery-approval"
-                    name="approvalId"
-                    label="Approval ID"
-                    placeholder="When required by policy"
-                  />
                 </div>
                 <fieldset className="identity-field">
-                  <legend>Allowed outreach channels</legend>
+                  <legend>{t('recovery.allowedChannels')}</legend>
                   <div className="identity-role-list">
                     {['WHATSAPP', 'EMAIL', 'MESSENGER', 'INSTAGRAM'].map((channel) => (
                       <label key={channel}>
@@ -241,29 +273,29 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
                           value={channel}
                           defaultChecked={channel === 'WHATSAPP' || channel === 'EMAIL'}
                         />{' '}
-                        {channel}
+                        {enumLabel(locale, 'channel', channel)}
                       </label>
                     ))}
                   </div>
                 </fieldset>
-                <button className="ds-button ds-button--secondary" type="submit">
-                  Save recovery policy
-                </button>
-              </form>
+              </ApprovalActionForm>
             ) : (
               <EmptyState
-                title="No stores available"
-                description="Create or synchronize a Commerce store before configuring recovery."
+                title={t('common.noStoresTitle')}
+                description={t('recovery.noStoresDescription')}
               />
             )}
             {policies.data.length ? (
-              <div className="identity-role-list" aria-label="Active recovery policies">
+              <div className="identity-role-list" aria-label={t('recovery.activePolicies')}>
                 {policies.data.map((policy) => (
                   <StatusBadge
                     key={policy.id}
                     tone={policy.status === 'ACTIVE' ? 'success' : 'neutral'}
                   >
-                    {policy.name} · {policy.channels.join(' / ')}
+                    <bdi>{policy.name}</bdi> ·{' '}
+                    {policy.channels
+                      .map((channel) => enumLabel(locale, 'channel', channel))
+                      .join(' / ')}
                   </StatusBadge>
                 ))}
               </div>
@@ -275,44 +307,54 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">QUEUE</p>
-                <h2>Recovery opportunities</h2>
+                <p className="ds-eyebrow">{t('common.queueEyebrow')}</p>
+                <h2>{t('recovery.queueHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Tenant scoped</StatusBadge>
+              <StatusBadge tone="info">{t('common.tenantScoped')}</StatusBadge>
             </div>
             {opportunities.data.length ? (
               <div className="identity-table-wrap">
                 <table className="identity-table">
                   <thead>
                     <tr>
-                      <th>Order</th>
-                      <th>Customer</th>
-                      <th>Status</th>
-                      <th>Value</th>
-                      <th>Attempts</th>
-                      <th>Expires</th>
-                      <th>Action</th>
+                      <th>{t('common.order')}</th>
+                      <th>{t('common.customer')}</th>
+                      <th>{t('common.status')}</th>
+                      <th>{t('common.value')}</th>
+                      <th>{t('recovery.column.attempts')}</th>
+                      <th>{t('common.expires')}</th>
+                      <th>{t('common.action')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {opportunities.data.map((item) => (
                       <tr key={item.id}>
-                        <td data-label="Order">{item.orderNumber}</td>
-                        <td data-label="Customer">{item.customerName}</td>
-                        <td data-label="Status">
-                          <StatusBadge tone={statusTone(item.status)}>{item.status}</StatusBadge>
+                        <td data-label={t('common.order')}>
+                          <bdi>{item.orderNumber}</bdi>
                         </td>
-                        <td data-label="Value">
-                          {formatMoney(item.potentialValueMinor)} {item.currency}
+                        <td data-label={t('common.customer')}>
+                          <bdi>{item.customerName}</bdi>
                         </td>
-                        <td data-label="Attempts">{item.attemptCount}</td>
-                        <td data-label="Expires">{formatDate(item.expiresAt)}</td>
-                        <td data-label="Action">
+                        <td data-label={t('common.status')}>
+                          <StatusBadge tone={statusTone(item.status)}>
+                            {enumLabel(locale, 'recoveryStatus', item.status)}
+                          </StatusBadge>
+                        </td>
+                        <td data-label={t('common.value')}>
+                          {formatNumber(locale, item.potentialValueMinor / 100)} {item.currency}
+                        </td>
+                        <td data-label={t('recovery.column.attempts')}>
+                          {formatNumber(locale, item.attemptCount)}
+                        </td>
+                        <td data-label={t('common.expires')}>
+                          {formatDateTime(locale, item.expiresAt)}
+                        </td>
+                        <td data-label={t('common.action')}>
                           <a
                             className="ds-button ds-button--secondary"
                             href={`/recovery/${encodeURIComponent(item.id)}`}
                           >
-                            Open
+                            {t('common.open')}
                           </a>
                         </td>
                       </tr>
@@ -322,8 +364,8 @@ export default async function RecoveryPage({ searchParams }: PageProps) {
               </div>
             ) : (
               <EmptyState
-                title="No recovery opportunities"
-                description="Detect a draft or pending canonical order after its recovery policy is configured."
+                title={t('recovery.noOpportunitiesTitle')}
+                description={t('recovery.noOpportunitiesDescription')}
               />
             )}
           </Stack>
@@ -381,11 +423,13 @@ function FieldSelect({
   id,
   name,
   label,
+  selectLabel,
   options,
 }: {
   id: string;
   name: string;
   label: string;
+  selectLabel: string;
   options: Array<{ value: string; label: string }>;
 }) {
   return (
@@ -393,7 +437,7 @@ function FieldSelect({
       <label htmlFor={id}>{label}</label>
       <select id={id} name={name} required defaultValue="">
         <option value="" disabled>
-          Select
+          {selectLabel}
         </option>
         {options.map((option) => (
           <option key={option.value} value={option.value}>
@@ -405,12 +449,12 @@ function FieldSelect({
   );
 }
 
-function firstFailure(...results: Array<{ kind: string; detail?: string }>): string | undefined {
+function firstFailure(...results: Array<{ kind: string }>): MessageKey | undefined {
   const failed = results.find((result) => result.kind !== 'success');
   if (!failed) return undefined;
-  if (failed.kind === 'authentication_required') return 'Sign in and select an organization.';
-  if (failed.kind === 'configuration_error') return 'The server API is not configured.';
-  return failed.detail ?? 'The platform API could not load recovery.';
+  if (failed.kind === 'authentication_required') return 'common.message.signIn';
+  if (failed.kind === 'configuration_error') return 'common.message.notConfigured';
+  return 'recovery.unavailableDescription';
 }
 
 function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
@@ -419,12 +463,4 @@ function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' 
   if (status === 'EXPIRED') return 'neutral';
   if (['ELIGIBLE', 'ACTIVE'].includes(status)) return 'warning';
   return 'info';
-}
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleString();
-}
-
-function formatMoney(value: number) {
-  return new Intl.NumberFormat('en-US').format(value / 100);
 }

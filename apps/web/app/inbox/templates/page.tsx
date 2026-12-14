@@ -1,4 +1,8 @@
 import { cookies } from 'next/headers';
+import { enumLabel } from '../../i18n/enums';
+import type { Locale } from '../../i18n/locale';
+import { translate } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import { TemplateForm } from './template-form';
 
 export const dynamic = 'force-dynamic';
@@ -12,17 +16,18 @@ interface Template {
 }
 
 export default async function TemplatesPage() {
-  const result = await loadTemplates();
+  const { locale, t } = await getTranslations();
+  const result = await loadTemplates(locale);
   return (
     <main className="customers-page">
       <a className="back-link" href="/inbox">
-        Back to inbox
+        {t('conversation.back')}
       </a>
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">MESSAGING</p>
-          <h1>Message templates</h1>
-          <p>Reusable tenant-scoped replies. Template creation is being completed next.</p>
+          <p className="eyebrow">{t('inbox.eyebrow')}</p>
+          <h1>{t('templates.title')}</h1>
+          <p>{t('templates.intro')}</p>
         </div>
       </header>
       <TemplateForm />
@@ -36,7 +41,7 @@ export default async function TemplatesPage() {
                   <span>{template.body}</span>
                   <small>
                     {template.locale.toUpperCase()}
-                    {template.channel ? ` · ${template.channel}` : ''}
+                    {template.channel ? ` · ${enumLabel(locale, 'channel', template.channel)}` : ''}
                   </small>
                 </li>
               ))}
@@ -44,13 +49,13 @@ export default async function TemplatesPage() {
           </section>
         ) : (
           <section className="state-panel customer-state">
-            <h2>No active templates yet</h2>
-            <p>Use the protected template API while the creation surface is completed.</p>
+            <h2>{t('templates.emptyTitle')}</h2>
+            <p>{t('templates.emptyDescription')}</p>
           </section>
         )
       ) : (
         <section className="state-panel customer-state">
-          <h2>Templates unavailable</h2>
+          <h2>{t('templates.unavailable')}</h2>
           <p>{result.detail}</p>
         </section>
       )}
@@ -58,23 +63,23 @@ export default async function TemplatesPage() {
   );
 }
 
-async function loadTemplates(): Promise<
-  { kind: 'success'; items: Template[] } | { kind: 'error'; detail: string }
-> {
+async function loadTemplates(
+  locale: Locale,
+): Promise<{ kind: 'success'; items: Template[] } | { kind: 'error'; detail: string }> {
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { kind: 'error', detail: 'Sign in and select an organization.' };
+    return { kind: 'error', detail: translate(locale, 'conversation.error.signIn') };
   try {
     const response = await fetch(new URL('/v1/conversations/templates', baseUrl), {
       headers: { authorization: `Bearer ${token}`, 'x-tenant-id': tenantId },
     });
     return response.ok
       ? { kind: 'success', items: (await response.json()) as Template[] }
-      : { kind: 'error', detail: 'Template API request failed or is not permitted.' };
+      : { kind: 'error', detail: translate(locale, 'templates.error.loadFailed') };
   } catch {
-    return { kind: 'error', detail: 'Template API is unavailable.' };
+    return { kind: 'error', detail: translate(locale, 'templates.error.unavailable') };
   }
 }

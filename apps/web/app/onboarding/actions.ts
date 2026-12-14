@@ -2,7 +2,21 @@
 
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { identityRequest, resultMessage } from '../identity-api';
+import { identityRequest } from '../identity-api';
+
+/*
+ * Redirect notices carry codes the page translates in the request locale;
+ * raw API detail is never echoed.
+ */
+function noticeCode(result: { kind: string }): string {
+  return result.kind === 'authentication_required'
+    ? 'sign_in'
+    : result.kind === 'configuration_error'
+      ? 'not_configured'
+      : result.kind === 'approval_required'
+        ? 'waiting_approval'
+        : 'failed';
+}
 
 interface CreatedOrganization {
   organizationId: string;
@@ -16,7 +30,7 @@ export async function createOrganization(formData: FormData): Promise<void> {
   const locale = required(formData, 'locale') ?? 'en';
   const timezone = required(formData, 'timezone') ?? 'UTC';
   if (!name || !slug) {
-    redirect('/organizations/new?message=Organization%20name%20and%20slug%20are%20required.');
+    redirect('/organizations/new?message=name_slug_required');
   }
 
   const result = await identityRequest<CreatedOrganization>('/v1/identity/organizations', {
@@ -25,7 +39,7 @@ export async function createOrganization(formData: FormData): Promise<void> {
     body: { name, slug, locale, timezone },
   });
   if (result.kind !== 'success') {
-    redirect(`/organizations/new?message=${encodeURIComponent(resultMessage(result))}`);
+    redirect(`/organizations/new?message=${noticeCode(result)}`);
   }
 
   const store = await cookies();
@@ -35,9 +49,7 @@ export async function createOrganization(formData: FormData): Promise<void> {
     secure: process.env.APP_ENV === 'production',
     path: '/',
   });
-  redirect(
-    '/onboarding?message=Organization%20workspace%20created.%20Complete%20the%20business%20profile%20next.',
-  );
+  redirect('/onboarding?message=organization_created');
 }
 
 export async function saveBusinessProfile(formData: FormData): Promise<void> {
@@ -68,9 +80,7 @@ export async function saveBusinessProfile(formData: FormData): Promise<void> {
     !monthlyConversationVolumeBand ||
     goals.length === 0
   ) {
-    redirect(
-      '/onboarding?message=Complete%20all%20business%20profile%20fields%20and%20choose%20at%20least%20one%20goal.',
-    );
+    redirect('/onboarding?message=profile_incomplete');
   }
 
   const result = await identityRequest('/v1/onboarding/profile', {
@@ -91,9 +101,9 @@ export async function saveBusinessProfile(formData: FormData): Promise<void> {
   });
 
   if (result.kind !== 'success') {
-    redirect(`/onboarding?message=${encodeURIComponent(resultMessage(result))}`);
+    redirect(`/onboarding?message=${noticeCode(result)}`);
   }
-  redirect('/onboarding?message=Business%20profile%20saved.');
+  redirect('/onboarding?message=profile_saved');
 }
 
 export async function setOnboardingStep(formData: FormData): Promise<void> {
@@ -103,7 +113,7 @@ export async function setOnboardingStep(formData: FormData): Promise<void> {
     (step !== 'TEAM' && step !== 'INTEGRATION') ||
     (status !== 'PENDING' && status !== 'SKIPPED')
   ) {
-    redirect('/onboarding?message=Invalid%20onboarding%20step%20update.');
+    redirect('/onboarding?message=invalid_step');
   }
 
   const result = await identityRequest(`/v1/onboarding/steps/${step.toLowerCase()}`, {
@@ -112,11 +122,18 @@ export async function setOnboardingStep(formData: FormData): Promise<void> {
     body: { status },
   });
   if (result.kind !== 'success') {
-    redirect(`/onboarding?message=${encodeURIComponent(resultMessage(result))}`);
+    redirect(`/onboarding?message=${noticeCode(result)}`);
   }
 
-  const message = status === 'SKIPPED' ? `${step} setup deferred.` : `${step} setup reopened.`;
-  redirect(`/onboarding?message=${encodeURIComponent(message)}`);
+  const code =
+    step === 'TEAM'
+      ? status === 'SKIPPED'
+        ? 'team_deferred'
+        : 'team_reopened'
+      : status === 'SKIPPED'
+        ? 'integration_deferred'
+        : 'integration_reopened';
+  redirect(`/onboarding?message=${code}`);
 }
 
 function required(formData: FormData, key: string): string | undefined {

@@ -3,13 +3,31 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import type { ApprovalActionState } from '../approval-action-state';
+import type { Locale } from '../i18n/locale';
+import { translate, type MessageKey } from '../i18n/messages';
+import { getLocale } from '../i18n/server';
+
+/*
+ * Action errors return catalog strings in the request locale; raw API
+ * detail is never echoed.
+ */
+async function errorState(key: MessageKey): Promise<OrderCommandState> {
+  const locale = await getLocale();
+  const message = translate(locale, key);
+  return { status: 'error', error: message, message };
+}
 
 const refreshPath = revalidatePath as (path: string) => void;
 
-export interface OrderActionState {
+export interface OrderActionState extends Omit<ApprovalActionState, 'status'> {
+  status?: ApprovalActionState['status'];
   error?: string;
   completed?: boolean;
 }
+
+/** sendOrderCommand always reports a status, so it satisfies the approval form. */
+type OrderCommandState = ApprovalActionState & { error?: string; completed?: boolean };
 
 export async function requestOrderConfirmation(
   _previous: OrderActionState,
@@ -17,7 +35,7 @@ export async function requestOrderConfirmation(
 ): Promise<OrderActionState> {
   const orderId = required(formData, 'orderId');
   const storeId = required(formData, 'storeId');
-  if (!orderId || !storeId) return { error: 'Order context is missing.' };
+  if (!orderId || !storeId) return errorState('orders.error.contextMissing');
   return sendOrderCommand(orderId, '/confirmation/request', { storeId });
 }
 
@@ -29,7 +47,7 @@ export async function respondOrderConfirmation(
   const storeId = required(formData, 'storeId');
   const response = required(formData, 'response');
   if (!orderId || !storeId || (response !== 'CONFIRMED' && response !== 'DECLINED'))
-    return { error: 'A valid confirmation response is required.' };
+    return errorState('orders.error.confirmationResponse');
   return sendOrderCommand(orderId, '/confirmation/response', { storeId, response });
 }
 
@@ -39,7 +57,7 @@ export async function evaluateOrderDuplicates(
 ): Promise<OrderActionState> {
   const orderId = required(formData, 'orderId');
   const storeId = required(formData, 'storeId');
-  if (!orderId || !storeId) return { error: 'Order context is missing.' };
+  if (!orderId || !storeId) return errorState('orders.error.contextMissing');
   return sendOrderCommand(orderId, '/duplicates/evaluate', {
     storeId,
     lookbackDays: 5,
@@ -61,7 +79,7 @@ export async function reviewOrderDuplicate(
     !candidateId ||
     (decision !== 'DISMISS' && decision !== 'CONFIRM_DUPLICATE')
   )
-    return { error: 'A valid duplicate decision is required.' };
+    return errorState('orders.error.duplicateDecision');
   return sendOrderCommand(orderId, `/duplicates/${candidateId}/review`, { storeId, decision });
 }
 
@@ -71,7 +89,7 @@ export async function requestOrderModification(
 ): Promise<OrderActionState> {
   const orderId = required(formData, 'orderId');
   const storeId = required(formData, 'storeId');
-  if (!orderId || !storeId) return { error: 'Order context is missing.' };
+  if (!orderId || !storeId) return errorState('orders.error.contextMissing');
   const customerEmail = optional(formData, 'customerEmail');
   const customerPhone = optional(formData, 'customerPhone');
   const note = optional(formData, 'note');
@@ -80,8 +98,7 @@ export async function requestOrderModification(
   if (customerEmail) patch.customerEmail = customerEmail;
   if (customerPhone) patch.customerPhone = customerPhone;
   if (note) patch.note = note;
-  if (!Object.keys(patch).length)
-    return { error: 'Enter at least one field to modify before submitting.' };
+  if (!Object.keys(patch).length) return errorState('orders.error.modifyField');
   return sendOrderCommand(orderId, '/modifications', {
     storeId,
     patch,
@@ -98,7 +115,7 @@ export async function reviewOrderModification(
   const requestId = required(formData, 'requestId');
   const decision = required(formData, 'decision');
   if (!orderId || !storeId || !requestId || (decision !== 'APPROVE' && decision !== 'REJECT'))
-    return { error: 'A valid modification decision is required.' };
+    return errorState('orders.error.modificationDecision');
   return sendOrderCommand(orderId, `/modifications/${requestId}/review`, { storeId, decision });
 }
 
@@ -109,21 +126,21 @@ export async function requestOrderCancellation(
   const orderId = required(formData, 'orderId');
   const storeId = required(formData, 'storeId');
   const reason = required(formData, 'reason');
-  if (!orderId || !storeId || !reason) return { error: 'A cancellation reason is required.' };
+  if (!orderId || !storeId || !reason) return errorState('orders.error.cancellationReason');
   return sendOrderCommand(orderId, '/cancellations', { storeId, reason });
 }
 
 export async function reviewOrderCancellation(
-  _previous: OrderActionState,
+  _previous: ApprovalActionState,
   formData: FormData,
-): Promise<OrderActionState> {
+): Promise<OrderCommandState> {
   const orderId = required(formData, 'orderId');
   const storeId = required(formData, 'storeId');
   const requestId = required(formData, 'requestId');
   const decision = required(formData, 'decision');
   const approvalId = optional(formData, 'approvalId');
   if (!orderId || !storeId || !requestId || (decision !== 'APPROVE' && decision !== 'REJECT'))
-    return { error: 'A valid cancellation decision is required.' };
+    return errorState('orders.error.cancellationDecision');
   return sendOrderCommand(
     orderId,
     `/cancellations/${requestId}/review`,
@@ -133,9 +150,9 @@ export async function reviewOrderCancellation(
 }
 
 export async function queueOrderProviderAction(
-  _previous: OrderActionState,
+  _previous: ApprovalActionState,
   formData: FormData,
-): Promise<OrderActionState> {
+): Promise<OrderCommandState> {
   const orderId = required(formData, 'orderId');
   const storeId = required(formData, 'storeId');
   const connectionId = required(formData, 'connectionId');
@@ -149,7 +166,7 @@ export async function queueOrderProviderAction(
     !operation ||
     !['CONFIRM', 'MODIFY', 'CANCEL'].includes(operation)
   )
-    return { error: 'A provider connection and valid operation are required.' };
+    return errorState('orders.error.providerOperation');
   return sendOrderCommand(
     orderId,
     '/provider-actions',
@@ -168,13 +185,14 @@ async function sendOrderCommand(
   suffix: string,
   body: Record<string, unknown>,
   approvalId?: string,
-): Promise<OrderActionState> {
+): Promise<OrderCommandState> {
+  const locale: Locale = await getLocale();
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId) return { error: 'Sign in and select an organization first.' };
-  if (!baseUrl) return { error: 'Order workspace configuration is incomplete.' };
+  if (!token || !tenantId) return errorState('common.message.signIn');
+  if (!baseUrl) return errorState('orders.error.notConfigured');
   try {
     const response = await fetch(new URL(`/v1/commerce/orders/${orderId}${suffix}`, baseUrl), {
       method: 'POST',
@@ -188,28 +206,29 @@ async function sendOrderCommand(
       body: JSON.stringify(body),
     });
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session does not currently allow this operation.' };
-    if (!response.ok) {
-      const detail = await safeError(response);
-      return { error: detail ?? 'The order operation could not be completed.' };
+      return await errorState('orders.error.sessionNotAllowed');
+    // HTTP 202: not done yet — a second person must approve first. The page
+    // remembers the returned identifier and finishes in place.
+    if (response.status === 202) {
+      const body = (await response.json().catch(() => null)) as {
+        approvalId?: unknown;
+      } | null;
+      if (typeof body?.approvalId === 'string') {
+        return {
+          status: 'waiting',
+          approvalId: body.approvalId,
+          message: translate(locale, 'approvalForm.waiting'),
+        };
+      }
+      return await errorState('orders.error.needsApproval');
     }
+    if (!response.ok) return await errorState('orders.error.operationFailed');
   } catch {
-    return { error: 'The commerce API is unavailable.' };
+    return await errorState('orders.error.apiUnavailable');
   }
   refreshPath('/orders');
   refreshPath(`/orders/${orderId}`);
-  return { completed: true };
-}
-
-async function safeError(response: Response): Promise<string | undefined> {
-  try {
-    const body = (await response.json()) as { message?: unknown };
-    return typeof body.message === 'string' && body.message.length <= 300
-      ? body.message
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return { status: 'done', completed: true, message: translate(locale, 'common.done') };
 }
 
 function required(formData: FormData, name: string): string | undefined {

@@ -3,6 +3,13 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import { translate, type MessageKey } from '../i18n/messages';
+import { getLocale } from '../i18n/server';
+
+// User-visible errors follow the request locale.
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 const refreshPath = revalidatePath as (path: string) => void;
 
@@ -16,8 +23,13 @@ export async function requestConnectionHealth(
   formData: FormData,
 ): Promise<IntegrationActionState> {
   const connectionId = idFrom(formData);
-  if (!connectionId) return { error: 'The integration connection could not be identified.' };
-  return sendConnectionCommand(connectionId, '/health-check', undefined, 'Health check requested.');
+  if (!connectionId) return { error: await tr('integrations.error.notIdentified') };
+  return sendConnectionCommand(
+    connectionId,
+    '/health-check',
+    undefined,
+    'integrations.done.healthCheck',
+  );
 }
 
 export async function requestInitialSync(
@@ -25,12 +37,12 @@ export async function requestInitialSync(
   formData: FormData,
 ): Promise<IntegrationActionState> {
   const connectionId = idFrom(formData);
-  if (!connectionId) return { error: 'The integration connection could not be identified.' };
+  if (!connectionId) return { error: await tr('integrations.error.notIdentified') };
   return sendConnectionCommand(
     connectionId,
     '/sync-runs',
     { kind: 'INITIAL', cursor: {} },
-    'Initial sync requested.',
+    'integrations.done.initialSync',
   );
 }
 
@@ -41,18 +53,18 @@ export async function requestWebhookSubscription(
   const connectionId = idFrom(formData);
   const callbackUrl = textFrom(formData, 'callbackUrl');
   if (!connectionId || !callbackUrl)
-    return { error: 'A connection and HTTPS callback URL are required.' };
+    return { error: await tr('integrations.error.callbackRequired') };
   try {
     if (new URL(callbackUrl).protocol !== 'https:')
-      return { error: 'Webhook callbacks must use HTTPS.' };
+      return { error: await tr('integrations.error.callbackHttps') };
   } catch {
-    return { error: 'Webhook callback URL is invalid.' };
+    return { error: await tr('integrations.error.callbackInvalid') };
   }
   return sendConnectionCommand(
     connectionId,
     '/webhook-subscriptions',
     { callbackUrl },
-    'Webhook subscription requested.',
+    'integrations.done.webhook',
   );
 }
 
@@ -63,12 +75,12 @@ export async function requestWebhookUnsubscription(
   const connectionId = idFrom(formData);
   const subscriptionId = textFrom(formData, 'subscriptionId');
   if (!connectionId || !subscriptionId || subscriptionId.length !== 36)
-    return { error: 'The webhook subscription could not be identified.' };
+    return { error: await tr('integrations.error.webhookNotIdentified') };
   return sendConnectionCommand(
     connectionId,
     `/webhook-subscriptions/${encodeURIComponent(subscriptionId)}/unregister`,
     undefined,
-    'Webhook unregistration requested.',
+    'integrations.done.webhookRemoval',
   );
 }
 
@@ -84,24 +96,23 @@ export async function requestDevelopmentProviderAction(
       : connectorKey === 'development-web-chat'
         ? 'development.web_chat.echo'
         : undefined;
-  if (!connectionId || !actionType)
-    return { error: 'Development provider actions are unavailable for this connection.' };
+  if (!connectionId || !actionType) return { error: await tr('integrations.error.devUnavailable') };
   return sendApprovalRequest(
     { connectionId, actionType, input: { source: 'developer-preview' } },
-    'Development action approval requested.',
+    'integrations.done.devAction',
   );
 }
 
 async function sendApprovalRequest(
   body: Record<string, unknown>,
-  completed: string,
+  completed: MessageKey,
 ): Promise<IntegrationActionState> {
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before requesting an approval.' };
+    return { error: await tr('integrations.error.signInApproval') };
   try {
     const response = await fetch(new URL('/v1/approvals/provider-action-request', baseUrl), {
       method: 'POST',
@@ -113,28 +124,28 @@ async function sendApprovalRequest(
       body: JSON.stringify(body),
     });
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session does not have permission to request this approval.' };
-    if (!response.ok) return { error: 'The provider action approval could not be recorded.' };
+      return { error: await tr('integrations.error.noApprovalPermission') };
+    if (!response.ok) return { error: await tr('integrations.error.approvalFailed') };
   } catch {
-    return { error: 'The approval service is currently unavailable.' };
+    return { error: await tr('integrations.error.approvalUnavailable') };
   }
   refreshPath('/approvals');
   refreshPath('/integrations');
-  return { completed };
+  return { completed: await tr(completed) };
 }
 
 async function sendConnectionCommand(
   connectionId: string,
   suffix: string,
   body: Record<string, unknown> | undefined,
-  completed: string,
+  completed: MessageKey,
 ): Promise<IntegrationActionState> {
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before managing integrations.' };
+    return { error: await tr('integrations.error.signInManage') };
   try {
     const response = await fetch(
       new URL(`/v1/integrations/connections/${encodeURIComponent(connectionId)}${suffix}`, baseUrl),
@@ -150,15 +161,14 @@ async function sendConnectionCommand(
       },
     );
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session does not have permission for this integration command.' };
-    if (response.status === 409)
-      return { error: 'This command requires an approval or conflicts with an existing request.' };
-    if (!response.ok) return { error: 'The integration command could not be recorded.' };
+      return { error: await tr('integrations.error.noCommandPermission') };
+    if (response.status === 409) return { error: await tr('integrations.error.commandConflict') };
+    if (!response.ok) return { error: await tr('integrations.error.commandFailed') };
   } catch {
-    return { error: 'The integration API is unavailable.' };
+    return { error: await tr('integrations.error.unavailable') };
   }
   refreshPath('/integrations');
-  return { completed };
+  return { completed: await tr(completed) };
 }
 
 function idFrom(formData: FormData): string | undefined {

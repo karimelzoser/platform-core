@@ -1,0 +1,348 @@
+/*
+ * Identity surfaces (campaigns, sales, recovery, returns, team, settings,
+ * onboarding, organizations). These classes were used across 14 files with
+ * no stylesheet defining them. Built only from the shared --ds-* tokens in
+ * design-system.css, with logical properties so RTL mirrors for free.
+ * Input/secondary borders use --ds-border-strong (>= 3:1 on white) so
+ * control boundaries stay visible; card borders keep the softer token.
+ */
+
+/* Locked while an action waits for approval; layout stays the form's own. */
+.approval-fields {
+  display: contents;
+}
+
+.identity-form {
+  display: grid;
+  gap: var(--ds-space-4);
+  min-inline-size: 0;
+}
+
+.identity-form--compact {
+  gap: var(--ds-space-3);
+}
+
+.identity-form--inline {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+}
+
+.identity-form--mfa {
+  gap: var(--ds-space-3);
+}
+
+.identity-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--ds-space-4);
+  min-inline-size: 0;
+}
+
+.identity-field {
+  display: grid;
+  gap: var(--ds-space-1);
+  min-inline-size: 0;
+  align-content: start;
+}
+
+.identity-field > label,
+.identity-field > span {
+  color: var(--ds-text);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.identity-field input,
+.identity-field select,
+.identity-field textarea {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-sm);
+  padding-block: 0.625rem;
+  padding-inline: 0.75rem;
+  background: var(--ds-surface);
+  color: var(--ds-text);
+  font: inherit;
+}
+
+.identity-field textarea {
+  min-block-size: 5rem;
+  resize: vertical;
+}
+
+.identity-field input::placeholder,
+.identity-field textarea::placeholder {
+  color: var(--ds-text-muted);
+}
+
+.identity-field input:focus-visible,
+.identity-field select:focus-visible,
+.identity-field textarea:focus-visible {
+  outline: 3px solid var(--ds-focus);
+  outline-offset: 1px;
+  border-color: var(--ds-focus);
+}
+
+.identity-field input:disabled,
+.identity-field select:disabled,
+.identity-field textarea:disabled {
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text-muted);
+  cursor: not-allowed;
+}
+
+.identity-readonly-field {
+  display: grid;
+  gap: var(--ds-space-1);
+  align-content: start;
+  min-inline-size: 0;
+}
+
+.identity-readonly-field > span {
+  color: var(--ds-text-muted);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.identity-readonly-field > strong {
+  overflow-wrap: anywhere;
+  font-weight: 650;
+}
+
+.identity-section-heading,
+.identity-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ds-space-3);
+  min-inline-size: 0;
+}
+
+.identity-section-heading h2,
+.identity-card-heading h2,
+.identity-card-heading h3 {
+  margin: 0;
+  color: var(--ds-text);
+  line-height: 1.2;
+}
+
+.identity-section-heading h2 {
+  font-size: 1.25rem;
+}
+
+.identity-card-heading h3 {
+  font-size: 1.05rem;
+}
+
+.identity-muted {
+  margin: 0;
+  color: var(--ds-text-muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.identity-notice {
+  border: 1px solid var(--ds-border-strong);
+  border-inline-start: 4px solid var(--ds-info);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-info-bg);
+  color: var(--ds-text);
+  padding-block: var(--ds-space-3);
+  padding-inline: var(--ds-space-4);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.identity-notice[role='alert'] {
+  border-inline-start-color: var(--ds-danger);
+  background: var(--ds-danger-bg);
+}
+
+.identity-callout {
+  border: 1px solid var(--ds-border);
+  border-inline-start: 4px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text);
+  padding-block: var(--ds-space-3);
+  padding-inline: var(--ds-space-4);
+  line-height: 1.55;
+}
+
+.identity-callout--warning {
+  border-inline-start-color: var(--ds-warning);
+  background: var(--ds-warning-bg);
+}
+
+.identity-grid,
+.identity-member-grid,
+.identity-settings-grid,
+.identity-role-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--ds-space-4);
+  min-inline-size: 0;
+}
+
+.identity-member-card,
+.identity-role-card,
+.identity-organization-card {
+  min-inline-size: 0;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface);
+  padding: var(--ds-space-4);
+}
+
+.identity-member-card {
+  display: grid;
+  gap: var(--ds-space-3);
+  align-content: start;
+}
+
+.identity-role-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  align-items: center;
+}
+
+.identity-actions-row,
+.identity-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  align-items: center;
+}
+
+.identity-delete-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ds-space-2);
+  align-items: center;
+}
+
+.identity-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-md);
+  background: var(--ds-surface);
+  max-inline-size: 100%;
+}
+
+.identity-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.identity-table th,
+.identity-table td {
+  padding-block: var(--ds-space-3);
+  padding-inline: var(--ds-space-4);
+  border-block-end: 1px solid var(--ds-border);
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.identity-table thead th {
+  background: var(--ds-surface-subtle);
+  color: var(--ds-text);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.identity-table tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.identity-radio-group {
+  display: grid;
+  gap: var(--ds-space-2);
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.identity-radio-group > legend {
+  padding: 0;
+  margin-block-end: var(--ds-space-2);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.identity-radio-card,
+.identity-checkbox-row {
+  display: flex;
+  gap: var(--ds-space-3);
+  align-items: flex-start;
+  border: 1px solid var(--ds-border-strong);
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-subtle);
+  padding-block: var(--ds-space-3);
+  padding-inline: var(--ds-space-4);
+  cursor: pointer;
+  line-height: 1.45;
+}
+
+.identity-radio-card input,
+.identity-checkbox-row input {
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  margin-block-start: 0.125rem;
+  flex: none;
+  accent-color: var(--ds-text);
+}
+
+.identity-radio-card small {
+  display: block;
+  color: var(--ds-text-muted);
+}
+
+.identity-radio-card:has(input:checked) {
+  border-color: var(--ds-text);
+  background: var(--ds-surface);
+  box-shadow: inset 0 0 0 1px var(--ds-text);
+}
+
+.identity-radio-card:has(input:focus-visible),
+.identity-checkbox-row:has(input:focus-visible) {
+  outline: 3px solid var(--ds-focus);
+  outline-offset: 2px;
+}
+
+.identity-code-list {
+  display: block;
+  max-block-size: 14rem;
+  overflow: auto;
+  border-radius: var(--ds-radius-sm);
+  background: var(--ds-surface-subtle);
+  padding: var(--ds-space-3);
+  font-size: 0.8125rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .identity-form-grid,
+  .identity-form--inline {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .identity-table th,
+  .identity-table td {
+    padding-inline: var(--ds-space-3);
+  }
+
+  .identity-actions-row > *,
+  .identity-action-row > * {
+    flex: 1 1 auto;
+  }
+}

@@ -10,18 +10,16 @@ interface OrganizationList {
 
 export async function selectOrganization(formData: FormData): Promise<void> {
   const organizationId = required(formData, 'organizationId');
-  if (!organizationId) redirect('/organizations?message=Choose%20an%20organization.');
+  if (!organizationId) redirect('/organizations?message=choose');
 
   const result = await identityRequest<OrganizationList>('/v1/identity/organizations', {
     tenant: false,
   });
   if (result.kind !== 'success') {
-    redirect(
-      `/organizations?message=${encodeURIComponent('Unable to verify organization access.')}`,
-    );
+    redirect('/organizations?message=verify_failed');
   }
   if (!result.data.items.some((item) => item.id === organizationId)) {
-    redirect(`/organizations?message=${encodeURIComponent('Organization access is not active.')}`);
+    redirect('/organizations?message=not_active');
   }
 
   const store = await cookies();

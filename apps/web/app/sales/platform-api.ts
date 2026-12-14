@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 
 export type PlatformApiResult<T> =
   | { kind: 'success'; data: T }
+  | { kind: 'approval_required'; approvalId: string; action: string }
   | { kind: 'authentication_required' }
   | { kind: 'configuration_error' }
   | { kind: 'error'; detail: string };
@@ -38,6 +39,21 @@ export async function platformRequest<T>(
       cache: 'no-store',
     });
     if (response.status === 401) return { kind: 'authentication_required' };
+    // HTTP 202: not done yet — a second person must approve first.
+    if (response.status === 202) {
+      const body = (await response.json().catch(() => null)) as {
+        approvalId?: unknown;
+        action?: unknown;
+      } | null;
+      if (typeof body?.approvalId === 'string') {
+        return {
+          kind: 'approval_required',
+          approvalId: body.approvalId,
+          action: typeof body.action === 'string' ? body.action : '',
+        };
+      }
+      return { kind: 'error', detail: 'This needs approval from a second person.' };
+    }
     if (!response.ok) {
       return {
         kind: 'error',
@@ -54,6 +70,7 @@ export function apiMessage(result: PlatformApiResult<unknown>): string {
   if (result.kind === 'authentication_required') return 'Sign in and select an organization first.';
   if (result.kind === 'configuration_error') return 'The server API is not configured.';
   if (result.kind === 'error') return result.detail;
+  if (result.kind === 'approval_required') return 'Waiting for approval from a second person.';
   return 'Completed.';
 }
 

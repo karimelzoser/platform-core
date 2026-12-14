@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { enumLabel } from '../../i18n/enums';
+import { formatDateTime, formatMoneyMinor, formatNumber, type Locale } from '../../i18n/locale';
+import type { MessageKey } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import {
   EmptyState,
   PageHeader,
@@ -7,6 +11,7 @@ import {
   StatusBadge,
   SurfaceCard,
 } from '../../ui-primitives';
+import { ApprovalActionForm } from '../../approval-action-form';
 import {
   createExchange,
   fulfillExchange,
@@ -18,7 +23,24 @@ import {
 } from '../actions';
 import { platformRequest } from '../platform-api';
 
-export const metadata: Metadata = { title: 'Return Request | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('returns.detailTitle')} | ${t('shell.brand')}` };
+}
+
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  created: 'returns.done.created',
+  refund_reconciled: 'returns.done.refundReconciled',
+  exchange_linked: 'returns.done.exchangeLinked',
+  resolved: 'returns.done.resolved',
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  failed: 'common.message.failed',
+  waiting_approval: 'common.message.waitingApproval',
+};
+
+type Translator = (key: MessageKey, params?: Record<string, string | number>) => string;
 export const dynamic = 'force-dynamic';
 
 interface ReturnDetail {
@@ -96,13 +118,15 @@ interface PageProps {
 export default async function ReturnDetailPage({ params, searchParams }: PageProps) {
   const { requestId } = await params;
   const { message } = await searchParams;
+  const { locale, t } = await getTranslations();
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const detail = await platformRequest<ReturnDetail>(
     `/v1/returns/${encodeURIComponent(requestId)}`,
   );
   if (detail.kind !== 'success') {
     return (
       <PageShell>
-        <EmptyState title="Return request is unavailable" description={failure(detail)} />
+        <EmptyState title={t('returns.detailUnavailableTitle')} description={t(failure(detail))} />
       </PageShell>
     );
   }
@@ -118,33 +142,44 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
     <PageShell aria-labelledby="return-detail-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow={`${request.kind} · ${request.reasonCode}`}
-          title={<span id="return-detail-title">Return request</span>}
-          description={`Request ${shortId(request.id)} for canonical order ${shortId(request.orderId)}.`}
+          eyebrow={`${enumLabel(locale, 'returnKind', request.kind)} · ${request.reasonCode}`}
+          title={<span id="return-detail-title">{t('returns.detailTitle')}</span>}
+          description={t('returns.detailIntro', {
+            requestId: shortId(request.id),
+            orderId: shortId(request.orderId),
+          })}
           actions={
             <a className="ds-button ds-button--secondary" href="/returns">
-              Back to queue
+              {t('returns.backToQueue')}
             </a>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
         <SurfaceCard>
           <div className="identity-card-heading">
             <div>
-              <p className="ds-eyebrow">STATE</p>
-              <h2>{request.kind}</h2>
-              <p className="identity-muted">Requested {formatDate(request.requestedAt)}</p>
+              <p className="ds-eyebrow">{t('returns.stateEyebrow')}</p>
+              <h2>{enumLabel(locale, 'returnKind', request.kind)}</h2>
+              <p className="identity-muted">
+                {t('returns.requestedOn', { date: formatDateTime(locale, request.requestedAt) })}
+              </p>
             </div>
-            <StatusBadge tone={statusTone(request.status)}>{request.status}</StatusBadge>
+            <StatusBadge tone={statusTone(request.status)}>
+              {enumLabel(locale, 'returnStatus', request.status)}
+            </StatusBadge>
           </div>
-          <p>{request.customerNote ?? 'No customer note.'}</p>
+          <p>
+            {request.customerNote ? <bdi>{request.customerNote}</bdi> : t('returns.noCustomerNote')}
+          </p>
           {request.internalNote ? (
-            <p className="identity-muted">Internal: {request.internalNote}</p>
+            <p className="identity-muted">
+              {t('returns.internalNoteShown', { note: request.internalNote })}
+            </p>
           ) : null}
         </SurfaceCard>
 
@@ -153,38 +188,34 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
             <Stack>
               <div className="identity-section-heading">
                 <div>
-                  <p className="ds-eyebrow">REVIEW</p>
-                  <h2>Approve or reject</h2>
+                  <p className="ds-eyebrow">{t('returns.reviewEyebrow')}</p>
+                  <h2>{t('returns.reviewHeading')}</h2>
                 </div>
-                <StatusBadge tone="warning">High-risk</StatusBadge>
+                <StatusBadge tone="warning">{t('common.highRisk')}</StatusBadge>
               </div>
-              <form action={reviewReturnRequest} className="identity-form">
+              <ApprovalActionForm
+                action={reviewReturnRequest}
+                approvalAction="returns.request.review"
+                resourceId={request.id}
+                className="identity-form"
+                submitLabel={t('returns.recordReview')}
+                finishLabel={t('returns.recordReviewNow')}
+              >
                 <input type="hidden" name="requestId" value={request.id} />
                 <div className="identity-form-grid">
                   <div className="identity-field">
-                    <label htmlFor="return-decision">Decision</label>
+                    <label htmlFor="return-decision">{t('returns.decision')}</label>
                     <select id="return-decision" name="decision" defaultValue="APPROVE">
-                      <option value="APPROVE">Approve</option>
-                      <option value="REJECT">Reject</option>
+                      <option value="APPROVE">{t('returns.approve')}</option>
+                      <option value="REJECT">{t('returns.reject')}</option>
                     </select>
-                  </div>
-                  <div className="identity-field">
-                    <label htmlFor="review-approval">Approval ID</label>
-                    <input
-                      id="review-approval"
-                      name="approvalId"
-                      placeholder="Required when authorization policy asks"
-                    />
                   </div>
                 </div>
                 <div className="identity-field">
-                  <label htmlFor="review-note">Internal note</label>
+                  <label htmlFor="review-note">{t('returns.internalNote')}</label>
                   <textarea id="review-note" name="internalNote" rows={3} />
                 </div>
-                <button className="ds-button ds-button--primary" type="submit">
-                  Record review
-                </button>
-              </form>
+              </ApprovalActionForm>
             </Stack>
           </SurfaceCard>
         ) : null}
@@ -193,42 +224,52 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">INSPECTION</p>
-                <h2>Return lines</h2>
+                <p className="ds-eyebrow">{t('returns.inspectionEyebrow')}</p>
+                <h2>{t('returns.linesHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Quantity guarded</StatusBadge>
+              <StatusBadge tone="info">{t('returns.quantityGuarded')}</StatusBadge>
             </div>
             <div className="identity-member-grid">
               {request.lines.map((line) => (
                 <article className="identity-member-card" key={line.id}>
                   <div className="identity-card-heading">
                     <div>
-                      <h3>Line {shortId(line.orderLineId)}</h3>
+                      <h3>{t('common.line', { id: shortId(line.orderLineId) })}</h3>
                       <p className="identity-muted">
-                        Requested {line.requestedQuantity} · accepted {line.acceptedQuantity}
+                        {t('returns.lineQuantities', {
+                          requested: formatNumber(locale, line.requestedQuantity),
+                          accepted: formatNumber(locale, line.acceptedQuantity),
+                        })}
                       </p>
                     </div>
                     <StatusBadge tone={statusTone(line.inspectionStatus)}>
-                      {line.inspectionStatus}
+                      {enumLabel(locale, 'inspectionStatus', line.inspectionStatus)}
                     </StatusBadge>
                   </div>
                   <p>
-                    Eligible value:{' '}
-                    {money(
-                      line.eligibleRefundMinor,
-                      order.kind === 'success' ? order.data.order.currency : '',
-                    )}
+                    {t('returns.eligibleValue', {
+                      amount: money(
+                        locale,
+                        line.eligibleRefundMinor,
+                        order.kind === 'success' ? order.data.order.currency : '',
+                      ),
+                    })}
                   </p>
                   {['APPROVED', 'IN_TRANSIT', 'RECEIVED', 'INSPECTING'].includes(request.status) ? (
-                    <form
+                    <ApprovalActionForm
                       action={inspectReturnLine}
+                      approvalAction="returns.request.inspect"
+                      resourceId={line.id}
                       className="identity-form identity-form--compact"
+                      submitLabel={t('returns.saveInspection')}
+                      finishLabel={t('returns.saveInspectionNow')}
+                      submitClassName="ds-button ds-button--secondary"
                     >
                       <input type="hidden" name="requestId" value={request.id} />
                       <input type="hidden" name="lineId" value={line.id} />
                       <div className="identity-form-grid">
                         <label className="identity-field">
-                          Received quantity
+                          {t('returns.receivedQuantity')}
                           <input
                             name="receivedQuantity"
                             type="number"
@@ -238,7 +279,7 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
                           />
                         </label>
                         <label className="identity-field">
-                          Accepted quantity
+                          {t('returns.acceptedQuantity')}
                           <input
                             name="acceptedQuantity"
                             type="number"
@@ -248,7 +289,7 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
                           />
                         </label>
                         <label className="identity-field">
-                          Inspection status
+                          {t('returns.inspectionStatus')}
                           <select
                             name="inspectionStatus"
                             defaultValue={
@@ -257,14 +298,22 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
                                 : line.inspectionStatus
                             }
                           >
-                            <option value="ACCEPTED">Accepted</option>
-                            <option value="PARTIAL">Partial</option>
-                            <option value="REJECTED">Rejected</option>
-                            <option value="PENDING">Pending</option>
+                            <option value="ACCEPTED">
+                              {enumLabel(locale, 'inspectionStatus', 'ACCEPTED')}
+                            </option>
+                            <option value="PARTIAL">
+                              {enumLabel(locale, 'inspectionStatus', 'PARTIAL')}
+                            </option>
+                            <option value="REJECTED">
+                              {enumLabel(locale, 'inspectionStatus', 'REJECTED')}
+                            </option>
+                            <option value="PENDING">
+                              {enumLabel(locale, 'inspectionStatus', 'PENDING')}
+                            </option>
                           </select>
                         </label>
                         <label className="identity-field">
-                          Restock disposition
+                          {t('returns.restockDisposition')}
                           <select
                             name="restockDisposition"
                             defaultValue={
@@ -273,30 +322,33 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
                                 : line.restockDisposition
                             }
                           >
-                            <option value="RESTOCK">Restock</option>
-                            <option value="QUARANTINE">Quarantine</option>
-                            <option value="DISCARD">Discard</option>
-                            <option value="RETURN_TO_VENDOR">Return to vendor</option>
-                            <option value="PENDING">Pending</option>
+                            <option value="RESTOCK">
+                              {enumLabel(locale, 'restockDisposition', 'RESTOCK')}
+                            </option>
+                            <option value="QUARANTINE">
+                              {enumLabel(locale, 'restockDisposition', 'QUARANTINE')}
+                            </option>
+                            <option value="DISCARD">
+                              {enumLabel(locale, 'restockDisposition', 'DISCARD')}
+                            </option>
+                            <option value="RETURN_TO_VENDOR">
+                              {enumLabel(locale, 'restockDisposition', 'RETURN_TO_VENDOR')}
+                            </option>
+                            <option value="PENDING">
+                              {enumLabel(locale, 'restockDisposition', 'PENDING')}
+                            </option>
                           </select>
                         </label>
                         <label className="identity-field">
-                          Condition code
+                          {t('returns.conditionCode')}
                           <input
                             name="conditionCode"
                             defaultValue={line.conditionCode ?? ''}
-                            placeholder="GOOD / DAMAGED"
+                            placeholder={t('returns.conditionPlaceholder')}
                           />
                         </label>
-                        <label className="identity-field">
-                          Approval ID
-                          <input name="approvalId" />
-                        </label>
                       </div>
-                      <button className="ds-button ds-button--secondary" type="submit">
-                        Save inspection
-                      </button>
-                    </form>
+                    </ApprovalActionForm>
                   ) : null}
                 </article>
               ))}
@@ -306,31 +358,34 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
 
         {request.kind === 'RETURN' &&
         ['APPROVED', 'RECEIVED', 'INSPECTING'].includes(request.status) ? (
-          <RefundPanel request={request} order={order} connections={connections} />
+          <RefundPanel
+            request={request}
+            order={order}
+            connections={connections}
+            locale={locale}
+            t={t}
+          />
         ) : null}
 
         {request.kind === 'EXCHANGE' &&
         ['APPROVED', 'RECEIVED', 'INSPECTING'].includes(request.status) ? (
-          <ExchangePanel request={request} order={order} />
+          <ExchangePanel request={request} order={order} locale={locale} t={t} />
         ) : null}
 
         <SurfaceCard>
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">RESOLUTION</p>
-                <h2>Close request</h2>
+                <p className="ds-eyebrow">{t('returns.resolutionEyebrow')}</p>
+                <h2>{t('returns.closeHeading')}</h2>
               </div>
             </div>
-            <p className="identity-muted">
-              Resolution is blocked until every line is inspected and all refund or exchange work is
-              complete.
-            </p>
+            <p className="identity-muted">{t('returns.resolutionNote')}</p>
             {!['RESOLVED', 'REJECTED', 'CANCELLED'].includes(request.status) ? (
               <form action={resolveReturnRequest}>
                 <input type="hidden" name="requestId" value={request.id} />
                 <button className="ds-button ds-button--primary" type="submit">
-                  Resolve request
+                  {t('returns.resolve')}
                 </button>
               </form>
             ) : null}
@@ -341,22 +396,24 @@ export default async function ReturnDetailPage({ params, searchParams }: PagePro
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">AUDIT TRAIL</p>
-                <h2>Return timeline</h2>
+                <p className="ds-eyebrow">{t('returns.auditEyebrow')}</p>
+                <h2>{t('returns.timelineHeading')}</h2>
               </div>
             </div>
             {request.timeline.length ? (
               <ol className="detail-list">
                 {[...request.timeline].reverse().map((event, index) => (
                   <li key={`${event.eventType}-${event.occurredAt}-${String(index)}`}>
-                    <strong>{event.eventType}</strong>
-                    <span>{formatDate(event.occurredAt)}</span>
+                    <strong>
+                      <code>{event.eventType}</code>
+                    </strong>
+                    <span>{formatDateTime(locale, event.occurredAt)}</span>
                     <small>{JSON.stringify(event.data)}</small>
                   </li>
                 ))}
               </ol>
             ) : (
-              <EmptyState title="No timeline events" />
+              <EmptyState title={t('returns.noTimelineTitle')} />
             )}
           </Stack>
         </SurfaceCard>
@@ -369,10 +426,14 @@ function RefundPanel({
   request,
   order,
   connections,
+  locale,
+  t,
 }: {
   request: ReturnDetail;
   order: Awaited<ReturnType<typeof platformRequest<OrderDetailResponse>>>;
   connections: Awaited<ReturnType<typeof platformRequest<IntegrationConnection[]>>>;
+  locale: Locale;
+  t: Translator;
 }) {
   const capturedPayments =
     order.kind === 'success'
@@ -393,97 +454,103 @@ function RefundPanel({
       <Stack>
         <div className="identity-section-heading">
           <div>
-            <p className="ds-eyebrow">REFUND</p>
-            <h2>Financial resolution</h2>
+            <p className="ds-eyebrow">{t('returns.refundEyebrow')}</p>
+            <h2>{t('returns.refundHeading')}</h2>
           </div>
-          <StatusBadge tone="danger">Critical approval</StatusBadge>
+          <StatusBadge tone="danger">{t('returns.criticalApproval')}</StatusBadge>
         </div>
-        <form action={issueRefund} className="identity-form">
+        <ApprovalActionForm
+          action={issueRefund}
+          approvalAction="commerce.refund.issue"
+          resourceId={request.id}
+          className="identity-form"
+          submitLabel={t('returns.queueRefund')}
+          finishLabel={t('returns.queueRefundNow')}
+          submitClassName="ds-button ds-button--danger"
+        >
           <input type="hidden" name="requestId" value={request.id} />
           <div className="identity-form-grid">
             <label className="identity-field">
-              Source payment
+              {t('returns.sourcePayment')}
               <select name="sourcePaymentId" required defaultValue="">
                 <option value="" disabled>
-                  Select payment
+                  {t('returns.selectPayment')}
                 </option>
                 {capturedPayments.map((payment) => (
                   <option key={payment.id} value={payment.id}>
-                    {payment.kind} · {money(Number(payment.amountMinor), payment.currency)}
+                    {enumLabel(locale, 'paymentKind', payment.kind)} ·{' '}
+                    {money(locale, Number(payment.amountMinor), payment.currency)}
                   </option>
                 ))}
               </select>
             </label>
             <label className="identity-field">
-              Provider connection
+              {t('returns.providerConnection')}
               <select name="connectionId" required defaultValue="">
                 <option value="" disabled>
-                  Select connection
+                  {t('returns.selectConnection')}
                 </option>
                 {activeConnections.map((connection) => (
                   <option key={connection.id} value={connection.id}>
-                    {connection.displayName} · {connection.connectorKey}
+                    <bdi>{connection.displayName}</bdi> · {connection.connectorKey}
                   </option>
                 ))}
               </select>
             </label>
             <label className="identity-field">
-              Amount (minor units)
+              {t('common.amountMinor')}
               <input name="amountMinor" type="number" min="1" required />
             </label>
             <label className="identity-field">
-              Currency
+              {t('common.currency')}
               <input
                 name="currency"
                 defaultValue={order.kind === 'success' ? order.data.order.currency : ''}
                 required
               />
             </label>
-            <label className="identity-field">
-              Approval ID
-              <input name="approvalId" required />
-            </label>
           </div>
           <label className="identity-field">
-            Reason
-            <input name="reason" required defaultValue="Accepted return" />
+            {t('common.reason')}
+            <input name="reason" required defaultValue={t('returns.refundReasonDefault')} />
           </label>
-          <button className="ds-button ds-button--danger" type="submit">
-            Queue approved refund
-          </button>
-        </form>
+        </ApprovalActionForm>
         {request.refunds.length ? (
           <div className="identity-table-wrap">
             <table className="identity-table">
               <thead>
                 <tr>
-                  <th>Refund</th>
-                  <th>Status</th>
-                  <th>Amount</th>
-                  <th>Provider</th>
-                  <th>Action</th>
+                  <th>{t('returns.column.refund')}</th>
+                  <th>{t('common.status')}</th>
+                  <th>{t('returns.column.amount')}</th>
+                  <th>{t('returns.column.provider')}</th>
+                  <th>{t('common.action')}</th>
                 </tr>
               </thead>
               <tbody>
                 {request.refunds.map((refund) => (
                   <tr key={refund.id}>
-                    <td data-label="Refund">
+                    <td data-label={t('returns.column.refund')}>
                       <code>{shortId(refund.id)}</code>
                     </td>
-                    <td data-label="Status">
-                      <StatusBadge tone={statusTone(refund.status)}>{refund.status}</StatusBadge>
+                    <td data-label={t('common.status')}>
+                      <StatusBadge tone={statusTone(refund.status)}>
+                        {enumLabel(locale, 'refundStatus', refund.status)}
+                      </StatusBadge>
                     </td>
-                    <td data-label="Amount">{money(refund.amountMinor, refund.currency)}</td>
-                    <td data-label="Provider">
+                    <td data-label={t('returns.column.amount')}>
+                      {money(locale, refund.amountMinor, refund.currency)}
+                    </td>
+                    <td data-label={t('returns.column.provider')}>
                       {refund.providerReference ?? shortId(refund.providerActionId ?? '')}
                     </td>
-                    <td data-label="Action">
+                    <td data-label={t('common.action')}>
                       {!['SUCCEEDED', 'CANCELLED'].includes(refund.status) ? (
                         <form action={reconcileRefund}>
                           <input type="hidden" name="requestId" value={request.id} />
                           <input type="hidden" name="refundId" value={refund.id} />
                           <button className="ds-button ds-button--secondary" type="submit">
-                            Reconcile
+                            {t('returns.reconcile')}
                           </button>
                         </form>
                       ) : (
@@ -504,9 +571,13 @@ function RefundPanel({
 function ExchangePanel({
   request,
   order,
+  locale,
+  t,
 }: {
   request: ReturnDetail;
   order: Awaited<ReturnType<typeof platformRequest<OrderDetailResponse>>>;
+  locale: Locale;
+  t: Translator;
 }) {
   const currency = order.kind === 'success' ? order.data.order.currency : '';
   const exchange = request.exchanges[0];
@@ -515,48 +586,53 @@ function ExchangePanel({
       <Stack>
         <div className="identity-section-heading">
           <div>
-            <p className="ds-eyebrow">EXCHANGE</p>
-            <h2>Replacement order</h2>
+            <p className="ds-eyebrow">{t('returns.exchangeEyebrow')}</p>
+            <h2>{t('returns.replacementHeading')}</h2>
           </div>
-          <StatusBadge tone="warning">High-risk approval</StatusBadge>
+          <StatusBadge tone="warning">{t('returns.highRiskApproval')}</StatusBadge>
         </div>
         {!exchange ? (
-          <form action={createExchange} className="identity-form">
+          <ApprovalActionForm
+            action={createExchange}
+            approvalAction="returns.exchange.create"
+            resourceId={request.id}
+            className="identity-form"
+            submitLabel={t('returns.approveExchange')}
+            finishLabel={t('returns.approveExchangeNow')}
+          >
             <input type="hidden" name="requestId" value={request.id} />
             <div className="identity-form-grid">
               <label className="identity-field">
-                Price adjustment (minor units)
+                {t('returns.priceAdjustmentMinor')}
                 <input name="priceAdjustmentMinor" type="number" defaultValue="0" required />
               </label>
               <label className="identity-field">
-                Currency
+                {t('common.currency')}
                 <input name="currency" defaultValue={currency} required />
               </label>
-              <label className="identity-field">
-                Approval ID
-                <input name="approvalId" required />
-              </label>
             </div>
-            <button className="ds-button ds-button--primary" type="submit">
-              Approve exchange
-            </button>
-          </form>
+          </ApprovalActionForm>
         ) : (
           <>
             <p>
-              <StatusBadge tone={statusTone(exchange.status)}>{exchange.status}</StatusBadge> ·
-              adjustment {money(exchange.priceAdjustmentMinor, exchange.currency)}
+              <StatusBadge tone={statusTone(exchange.status)}>
+                {enumLabel(locale, 'exchangeStatus', exchange.status)}
+              </StatusBadge>{' '}
+              ·{' '}
+              {t('returns.adjustment', {
+                amount: money(locale, exchange.priceAdjustmentMinor, exchange.currency),
+              })}
             </p>
             {exchange.status === 'APPROVED' ? (
               <form action={fulfillExchange} className="identity-form identity-form--inline">
                 <input type="hidden" name="requestId" value={request.id} />
                 <input type="hidden" name="exchangeId" value={exchange.id} />
                 <label className="identity-field">
-                  Replacement order ID
+                  {t('returns.replacementOrderId')}
                   <input name="replacementOrderId" required />
                 </label>
                 <button className="ds-button ds-button--primary" type="submit">
-                  Link fulfilled replacement
+                  {t('returns.linkReplacement')}
                 </button>
               </form>
             ) : null}
@@ -567,10 +643,10 @@ function ExchangePanel({
   );
 }
 
-function failure(result: { kind: string; detail?: string }) {
-  if (result.kind === 'authentication_required') return 'Sign in and select an organization.';
-  if (result.kind === 'configuration_error') return 'The server API is not configured.';
-  return result.detail ?? 'The platform API request failed.';
+function failure(result: { kind: string }): MessageKey {
+  if (result.kind === 'authentication_required') return 'common.message.signIn';
+  if (result.kind === 'configuration_error') return 'common.message.notConfigured';
+  return 'common.message.failed';
 }
 
 function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
@@ -592,13 +668,12 @@ function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' 
   return 'neutral';
 }
 
-function formatDate(value: string) {
-  return new Date(value).toLocaleString();
-}
 function shortId(value: string) {
   return value ? `${value.slice(0, 8)}…` : '—';
 }
-function money(minor: number | string, currency: string) {
-  const amount = Number(minor) / 100;
-  return `${currency} ${Number.isFinite(amount) ? amount.toFixed(2) : String(minor)}`.trim();
+function money(locale: Locale, minor: number | string, currency: string) {
+  const amount = Number(minor);
+  return Number.isFinite(amount) && currency
+    ? formatMoneyMinor(locale, amount, currency)
+    : String(minor);
 }

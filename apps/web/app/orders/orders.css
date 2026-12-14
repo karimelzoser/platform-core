@@ -168,10 +168,10 @@
 
 .secondary-action,
 .danger-action {
-  border: 1px solid var(--line);
+  border: 1px solid #7c8794;
   border-radius: 0.65rem;
   padding: 0.75rem 0.95rem;
-  background: white;
+  background: #e9edf1;
   color: var(--ink);
   font: inherit;
   font-weight: 650;
@@ -181,7 +181,7 @@
 .secondary-action:hover,
 .secondary-action:focus-visible {
   border-color: var(--accent);
-  outline: 3px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 

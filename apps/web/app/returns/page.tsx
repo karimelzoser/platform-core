@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { enumLabel } from '../i18n/enums';
+import { formatDateTime, formatNumber } from '../i18n/locale';
+import type { MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import {
   EmptyState,
   MetricCard,
@@ -8,10 +12,23 @@ import {
   StatusBadge,
   SurfaceCard,
 } from '../ui-primitives';
+import { ApprovalActionForm } from '../approval-action-form';
 import { saveReturnPolicy } from './actions';
 import { platformRequest } from './platform-api';
 
-export const metadata: Metadata = { title: 'Returns & Exchanges | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('returns.title')} | ${t('shell.brand')}` };
+}
+
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  created: 'returns.done.created',
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  failed: 'common.message.failed',
+  waiting_approval: 'common.message.waitingApproval',
+};
 export const dynamic = 'force-dynamic';
 
 interface ReturnListItem {
@@ -41,6 +58,8 @@ interface PageProps {
 
 export default async function ReturnsPage({ searchParams }: PageProps) {
   const { message } = await searchParams;
+  const { locale, t } = await getTranslations();
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const [returns, stores] = await Promise.all([
     platformRequest<ReturnListItem[]>('/v1/returns'),
     platformRequest<StoreList>('/v1/commerce/stores'),
@@ -49,7 +68,7 @@ export default async function ReturnsPage({ searchParams }: PageProps) {
   if (failure) {
     return (
       <PageShell>
-        <EmptyState title="Returns workspace is unavailable" description={failure} />
+        <EmptyState title={t('returns.unavailableTitle')} description={t(failure)} />
       </PageShell>
     );
   }
@@ -67,45 +86,62 @@ export default async function ReturnsPage({ searchParams }: PageProps) {
     <PageShell aria-labelledby="returns-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="POST-PURCHASE OPERATIONS"
-          title={<span id="returns-title">Returns, exchanges & refunds</span>}
-          description="Operate eligibility, inspection, refund, and exchange resolution against canonical commerce state. Provider refund side effects remain queued and reconciled after commit."
+          eyebrow={t('returns.eyebrow')}
+          title={<span id="returns-title">{t('returns.heading')}</span>}
+          description={t('returns.intro')}
           actions={
             <a className="ds-button ds-button--primary" href="/returns/new">
-              Create return
+              {t('returns.create')}
             </a>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
         <div className="ds-metric-grid">
-          <MetricCard label="Open requests" value={open.length} />
-          <MetricCard label="Inspection / resolution" value={awaitingInspection.length} />
-          <MetricCard label="Exchange requests" value={exchanges.length} />
-          <MetricCard label="Stores" value={stores.data.items.length} />
+          <MetricCard label={t('returns.metric.open')} value={formatNumber(locale, open.length)} />
+          <MetricCard
+            label={t('returns.metric.inspection')}
+            value={formatNumber(locale, awaitingInspection.length)}
+          />
+          <MetricCard
+            label={t('returns.metric.exchanges')}
+            value={formatNumber(locale, exchanges.length)}
+          />
+          <MetricCard
+            label={t('returns.metric.stores')}
+            value={formatNumber(locale, stores.data.items.length)}
+          />
         </div>
 
         <SurfaceCard>
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">POLICY</p>
-                <h2>Store return policy</h2>
+                <p className="ds-eyebrow">{t('common.policyEyebrow')}</p>
+                <h2>{t('returns.policyHeading')}</h2>
               </div>
-              <StatusBadge tone="warning">High-risk change</StatusBadge>
+              <StatusBadge tone="warning">{t('common.highRiskChange')}</StatusBadge>
             </div>
             {stores.data.items.length ? (
-              <form action={saveReturnPolicy} className="identity-form">
+              <ApprovalActionForm
+                action={saveReturnPolicy}
+                approvalAction="returns.policy.upsert"
+                resourceId="return-policy"
+                className="identity-form"
+                submitLabel={t('returns.savePolicy')}
+                finishLabel={t('returns.savePolicyNow')}
+                submitClassName="ds-button ds-button--secondary"
+              >
                 <div className="identity-form-grid">
                   <div className="identity-field">
-                    <label htmlFor="return-policy-store">Store</label>
+                    <label htmlFor="return-policy-store">{t('common.store')}</label>
                     <select id="return-policy-store" name="storeId" required defaultValue="">
                       <option value="" disabled>
-                        Select store
+                        {t('returns.selectStore')}
                       </option>
                       {stores.data.items.map((store) => (
                         <option key={store.id} value={store.id}>
@@ -115,16 +151,16 @@ export default async function ReturnsPage({ searchParams }: PageProps) {
                     </select>
                   </div>
                   <div className="identity-field">
-                    <label htmlFor="return-policy-name">Policy name</label>
+                    <label htmlFor="return-policy-name">{t('common.policyName')}</label>
                     <input
                       id="return-policy-name"
                       name="name"
                       required
-                      defaultValue="Standard returns"
+                      defaultValue={t('returns.standardPolicy')}
                     />
                   </div>
                   <div className="identity-field">
-                    <label htmlFor="return-window">Return window (days)</label>
+                    <label htmlFor="return-window">{t('returns.windowDays')}</label>
                     <input
                       id="return-window"
                       name="returnWindowDays"
@@ -135,36 +171,26 @@ export default async function ReturnsPage({ searchParams }: PageProps) {
                       required
                     />
                   </div>
-                  <div className="identity-field">
-                    <label htmlFor="return-policy-approval">Approval ID</label>
-                    <input
-                      id="return-policy-approval"
-                      name="approvalId"
-                      placeholder="When required by policy"
-                    />
-                  </div>
                 </div>
                 <div className="identity-role-list">
                   <label>
-                    <input name="requireInspection" type="checkbox" defaultChecked /> Require
-                    inspection
+                    <input name="requireInspection" type="checkbox" defaultChecked />{' '}
+                    {t('returns.requireInspection')}
                   </label>
                   <label>
-                    <input name="allowExchange" type="checkbox" defaultChecked /> Allow exchanges
+                    <input name="allowExchange" type="checkbox" defaultChecked />{' '}
+                    {t('returns.allowExchanges')}
                   </label>
                   <label>
-                    <input name="allowStoreCredit" type="checkbox" defaultChecked /> Allow store
-                    credit
+                    <input name="allowStoreCredit" type="checkbox" defaultChecked />{' '}
+                    {t('returns.allowStoreCredit')}
                   </label>
                 </div>
-                <button className="ds-button ds-button--secondary" type="submit">
-                  Save return policy
-                </button>
-              </form>
+              </ApprovalActionForm>
             ) : (
               <EmptyState
-                title="No stores available"
-                description="Create or synchronize a commerce store before configuring returns."
+                title={t('common.noStoresTitle')}
+                description={t('returns.noStoresDescription')}
               />
             )}
           </Stack>
@@ -174,42 +200,50 @@ export default async function ReturnsPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">QUEUE</p>
-                <h2>Return requests</h2>
+                <p className="ds-eyebrow">{t('common.queueEyebrow')}</p>
+                <h2>{t('returns.queueHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Tenant scoped</StatusBadge>
+              <StatusBadge tone="info">{t('common.tenantScoped')}</StatusBadge>
             </div>
             {returns.data.length ? (
               <div className="identity-table-wrap">
                 <table className="identity-table">
                   <thead>
                     <tr>
-                      <th>Type</th>
-                      <th>Status</th>
-                      <th>Reason</th>
-                      <th>Order</th>
-                      <th>Requested</th>
-                      <th>Action</th>
+                      <th>{t('common.type')}</th>
+                      <th>{t('common.status')}</th>
+                      <th>{t('common.reason')}</th>
+                      <th>{t('common.order')}</th>
+                      <th>{t('common.requested')}</th>
+                      <th>{t('common.action')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {returns.data.map((item) => (
                       <tr key={item.id}>
-                        <td data-label="Type">{item.kind}</td>
-                        <td data-label="Status">
-                          <StatusBadge tone={statusTone(item.status)}>{item.status}</StatusBadge>
+                        <td data-label={t('common.type')}>
+                          {enumLabel(locale, 'returnKind', item.kind)}
                         </td>
-                        <td data-label="Reason">{item.reasonCode}</td>
-                        <td data-label="Order">
+                        <td data-label={t('common.status')}>
+                          <StatusBadge tone={statusTone(item.status)}>
+                            {enumLabel(locale, 'returnStatus', item.status)}
+                          </StatusBadge>
+                        </td>
+                        <td data-label={t('common.reason')}>
+                          <code>{item.reasonCode}</code>
+                        </td>
+                        <td data-label={t('common.order')}>
                           <code>{shortId(item.orderId)}</code>
                         </td>
-                        <td data-label="Requested">{formatDate(item.requestedAt)}</td>
-                        <td data-label="Action">
+                        <td data-label={t('common.requested')}>
+                          {formatDateTime(locale, item.requestedAt)}
+                        </td>
+                        <td data-label={t('common.action')}>
                           <a
                             className="ds-button ds-button--secondary"
                             href={`/returns/${encodeURIComponent(item.id)}`}
                           >
-                            Open
+                            {t('common.open')}
                           </a>
                         </td>
                       </tr>
@@ -219,11 +253,11 @@ export default async function ReturnsPage({ searchParams }: PageProps) {
               </div>
             ) : (
               <EmptyState
-                title="No return requests"
-                description="Start from a confirmed or closed canonical order when a customer needs a return or exchange."
+                title={t('returns.noRequestsTitle')}
+                description={t('returns.noRequestsDescription')}
                 action={
                   <a className="ds-button ds-button--primary" href="/returns/new">
-                    Create first return
+                    {t('returns.createFirst')}
                   </a>
                 }
               />
@@ -235,12 +269,12 @@ export default async function ReturnsPage({ searchParams }: PageProps) {
   );
 }
 
-function firstFailure(...results: Array<{ kind: string; detail?: string }>): string | undefined {
+function firstFailure(...results: Array<{ kind: string }>): MessageKey | undefined {
   const failed = results.find((result) => result.kind !== 'success');
   if (!failed) return undefined;
-  if (failed.kind === 'authentication_required') return 'Sign in and select an organization.';
-  if (failed.kind === 'configuration_error') return 'The server API is not configured.';
-  return failed.detail ?? 'The platform API could not load returns.';
+  if (failed.kind === 'authentication_required') return 'common.message.signIn';
+  if (failed.kind === 'configuration_error') return 'common.message.notConfigured';
+  return 'returns.unavailableDescription';
 }
 
 function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' | 'danger' {
@@ -249,10 +283,6 @@ function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' 
   if (['REQUESTED', 'APPROVED', 'IN_TRANSIT', 'RECEIVED', 'INSPECTING'].includes(status))
     return 'warning';
   return 'neutral';
-}
-
-function formatDate(value: string) {
-  return new Date(value).toLocaleString();
 }
 
 function shortId(value: string) {

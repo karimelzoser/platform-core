@@ -7,10 +7,30 @@ import {
   StatusBadge,
   SurfaceCard,
 } from '../ui-primitives';
+import { ApprovalActionForm } from '../approval-action-form';
 import { identityRequest } from '../identity-api';
+import { enumLabel } from '../i18n/enums';
+import type { Locale } from '../i18n/locale';
+import { translate, type MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import { updateMfaPolicy, updateOrganization, updateProfile } from './actions';
 
-export const metadata: Metadata = { title: 'Settings | Platform' };
+/** Redirect notice codes from actions.ts -> catalog keys (never raw text). */
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  profile_updated: 'settings.message.profileUpdated',
+  organization_updated: 'settings.message.organizationUpdated',
+  locale_timezone_required: 'settings.message.localeTimezoneRequired',
+  organization_required: 'settings.message.organizationRequired',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  waiting_approval: 'common.message.waitingApproval',
+  failed: 'common.message.failed',
+};
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('settings.title')} | ${t('shell.brand')}` };
+}
 
 interface ProfileView {
   id: string;
@@ -59,6 +79,8 @@ interface PageProps {
 
 export default async function SettingsPage({ searchParams }: PageProps) {
   const { message } = await searchParams;
+  const { locale, t } = await getTranslations();
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const [profile, organization, session, members] = await Promise.all([
     identityRequest<ProfileView>('/v1/identity/profile'),
     identityRequest<OrganizationView>('/v1/identity/organization'),
@@ -66,16 +88,16 @@ export default async function SettingsPage({ searchParams }: PageProps) {
     identityRequest<MemberList>('/v1/identity/members'),
   ]);
 
-  const failure = firstFailure(profile, organization, session, members);
+  const failure = firstFailure(locale, profile, organization, session, members);
   if (failure) {
     return (
       <PageShell>
         <EmptyState
-          title="Settings are unavailable"
+          title={t('settings.unavailableTitle')}
           description={failure}
           action={
             <a className="ds-button ds-button--secondary" href="/organizations">
-              Organizations
+              {t('settings.organizations')}
             </a>
           }
         />
@@ -95,23 +117,23 @@ export default async function SettingsPage({ searchParams }: PageProps) {
     <PageShell aria-labelledby="settings-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="IDENTITY & ORGANIZATION"
-          title={<span id="settings-title">Settings</span>}
-          description="Keep personal preferences, organization defaults, ownership, and authentication assurance explicit and auditable."
+          eyebrow={t('settings.eyebrow')}
+          title={<span id="settings-title">{t('settings.title')}</span>}
+          description={t('settings.description')}
           actions={
             <>
               <a className="ds-button ds-button--secondary" href="/team">
-                Team & roles
+                {t('settings.teamAndRoles')}
               </a>
               <a className="ds-button ds-button--secondary" href="/organizations">
-                Switch organization
+                {t('settings.switchOrganization')}
               </a>
             </>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
@@ -120,19 +142,16 @@ export default async function SettingsPage({ searchParams }: PageProps) {
             <Stack>
               <div className="identity-section-heading">
                 <div>
-                  <p className="ds-eyebrow">PROFILE</p>
-                  <h2>Your preferences</h2>
+                  <p className="ds-eyebrow">{t('settings.profileEyebrow')}</p>
+                  <h2>{t('settings.yourPreferences')}</h2>
                 </div>
-                <StatusBadge tone="success">Self service</StatusBadge>
+                <StatusBadge tone="success">{t('settings.selfService')}</StatusBadge>
               </div>
-              <p className="identity-muted">
-                Email identity is owned by Keycloak. The platform stores only operational profile
-                preferences.
-              </p>
+              <p className="identity-muted">{t('settings.profileNote')}</p>
               <form action={updateProfile} className="identity-form">
                 <div className="identity-form-grid">
                   <div className="identity-field">
-                    <label htmlFor="profile-first-name">First name</label>
+                    <label htmlFor="profile-first-name">{t('settings.firstName')}</label>
                     <input
                       id="profile-first-name"
                       name="firstName"
@@ -141,7 +160,7 @@ export default async function SettingsPage({ searchParams }: PageProps) {
                     />
                   </div>
                   <div className="identity-field">
-                    <label htmlFor="profile-last-name">Last name</label>
+                    <label htmlFor="profile-last-name">{t('settings.lastName')}</label>
                     <input
                       id="profile-last-name"
                       name="lastName"
@@ -151,16 +170,23 @@ export default async function SettingsPage({ searchParams }: PageProps) {
                   </div>
                 </div>
                 <div className="identity-readonly-field">
-                  <span>Email</span>
-                  <strong>{profile.data.email ?? 'Managed by identity provider'}</strong>
+                  <span>{t('common.email')}</span>
+                  <strong>
+                    {profile.data.email ? (
+                      <bdi>{profile.data.email}</bdi>
+                    ) : (
+                      t('settings.emailManaged')
+                    )}
+                  </strong>
                 </div>
                 <LocaleTimezoneFields
                   prefix="profile"
+                  uiLocale={locale}
                   locale={profile.data.locale}
                   timezone={profile.data.timezone}
                 />
                 <button className="ds-button ds-button--primary" type="submit">
-                  Save profile
+                  {t('settings.saveProfile')}
                 </button>
               </form>
             </Stack>
@@ -170,14 +196,18 @@ export default async function SettingsPage({ searchParams }: PageProps) {
             <Stack>
               <div className="identity-section-heading">
                 <div>
-                  <p className="ds-eyebrow">ORGANIZATION</p>
-                  <h2>Workspace defaults</h2>
+                  <p className="ds-eyebrow">{t('settings.organizationEyebrow')}</p>
+                  <h2>{t('settings.workspaceDefaults')}</h2>
                 </div>
-                <StatusBadge tone="info">{organization.data.status}</StatusBadge>
+                <StatusBadge tone="info">
+                  {enumLabel(locale, 'organizationStatus', organization.data.status)}
+                </StatusBadge>
               </div>
               <form action={updateOrganization} className="identity-form">
                 <div className="identity-field">
-                  <label htmlFor="organization-settings-name">Organization name</label>
+                  <label htmlFor="organization-settings-name">
+                    {t('settings.organizationName')}
+                  </label>
                   <input
                     id="organization-settings-name"
                     name="name"
@@ -187,33 +217,36 @@ export default async function SettingsPage({ searchParams }: PageProps) {
                   />
                 </div>
                 <div className="identity-readonly-field">
-                  <span>Workspace slug</span>
-                  <strong>{organization.data.slug}</strong>
+                  <span>{t('settings.workspaceSlug')}</span>
+                  <strong>
+                    <bdi>{organization.data.slug}</bdi>
+                  </strong>
                 </div>
                 <LocaleTimezoneFields
                   prefix="organization"
+                  uiLocale={locale}
                   locale={organization.data.locale}
                   timezone={organization.data.timezone}
                 />
                 <div className="identity-field">
-                  <label htmlFor="profile-owner-membership">Primary organization owner</label>
+                  <label htmlFor="profile-owner-membership">{t('settings.primaryOwner')}</label>
                   <select
                     id="profile-owner-membership"
                     name="profileOwnerMembershipId"
                     defaultValue={organization.data.profileOwnerMembershipId ?? ''}
                   >
-                    <option value="">No primary owner selected</option>
+                    <option value="">{t('settings.noPrimaryOwner')}</option>
                     {members.data.items
                       .filter((member) => member.status === 'ACTIVE')
                       .map((member) => (
                         <option key={member.membershipId} value={member.membershipId}>
-                          {memberName(member)}
+                          {memberName(locale, member)}
                         </option>
                       ))}
                   </select>
                 </div>
                 <button className="ds-button ds-button--primary" type="submit">
-                  Save organization
+                  {t('settings.saveOrganization')}
                 </button>
               </form>
             </Stack>
@@ -224,66 +257,55 @@ export default async function SettingsPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">AUTHENTICATION POLICY</p>
-                <h2>Multi-factor authentication</h2>
+                <p className="ds-eyebrow">{t('settings.authEyebrow')}</p>
+                <h2>{t('settings.mfaTitle')}</h2>
               </div>
               <StatusBadge tone={session.data.mfaSatisfied ? 'success' : 'warning'}>
-                {session.data.mfaSatisfied ? 'MFA assured session' : 'No MFA assurance'}
+                {session.data.mfaSatisfied ? t('settings.mfaAssured') : t('settings.mfaNotAssured')}
               </StatusBadge>
             </div>
-            <p className="identity-muted">
-              Keycloak owns passwords, OTP, WebAuthn, and recovery credentials. This setting only
-              defines what assurance the tenant requires before platform access is granted.
-            </p>
+            <p className="identity-muted">{t('settings.mfaNote')}</p>
             {!session.data.mfaSatisfied ? (
               <div className="identity-callout identity-callout--warning" role="note">
-                Changing MFA policy requires a session that already contains MFA assurance plus a
-                valid approval for this CRITICAL action. Complete MFA in Keycloak, then return here.
+                {t('settings.mfaWarning')}
               </div>
             ) : null}
-            <form action={updateMfaPolicy} className="identity-form identity-form--mfa">
+            <ApprovalActionForm
+              action={updateMfaPolicy}
+              approvalAction="identity.organization.security.update"
+              resourceId="organization"
+              className="identity-form identity-form--mfa"
+              submitLabel={t('settings.updateMfaPolicy')}
+              finishLabel={t('settings.updateMfaPolicyNow')}
+              disabled={!session.data.mfaSatisfied}
+            >
               <fieldset className="identity-radio-group">
-                <legend>Tenant MFA requirement</legend>
+                <legend>{t('settings.mfaRequirement')}</legend>
                 <MfaOption
                   value="OPTIONAL"
                   current={organization.data.mfaPolicy}
-                  title="Optional"
-                  detail="Keycloak may offer MFA, but this tenant does not require it for platform access."
+                  title={t('settings.mfa.optional.title')}
+                  detail={t('settings.mfa.optional.detail')}
                 />
                 <MfaOption
                   value="REQUIRED_FOR_PRIVILEGED"
                   current={organization.data.mfaPolicy}
-                  title="Required for Owner and Admin"
-                  detail="Privileged tenant operators must present MFA assurance; ordinary roles remain policy-controlled."
+                  title={t('settings.mfa.privileged.title')}
+                  detail={t('settings.mfa.privileged.detail')}
                 />
                 <MfaOption
                   value="REQUIRED_FOR_ALL"
                   current={organization.data.mfaPolicy}
-                  title="Required for all members"
-                  detail="Every active membership requires MFA assurance before tenant access is resolved."
+                  title={t('settings.mfa.all.title')}
+                  detail={t('settings.mfa.all.detail')}
                 />
               </fieldset>
-              <div className="identity-field">
-                <label htmlFor="mfa-approval-id">Approval ID</label>
-                <input
-                  id="mfa-approval-id"
-                  name="approvalId"
-                  placeholder="Required approved action evidence"
-                />
-              </div>
               <div className="identity-actions-row">
                 <a className="ds-button ds-button--secondary" href="/approvals">
-                  Open approvals
+                  {t('settings.openApprovals')}
                 </a>
-                <button
-                  className="ds-button ds-button--primary"
-                  type="submit"
-                  disabled={!session.data.mfaSatisfied}
-                >
-                  Update MFA policy
-                </button>
               </div>
-            </form>
+            </ApprovalActionForm>
           </Stack>
         </SurfaceCard>
       </Stack>
@@ -293,24 +315,26 @@ export default async function SettingsPage({ searchParams }: PageProps) {
 
 function LocaleTimezoneFields({
   prefix,
+  uiLocale,
   locale,
   timezone,
 }: {
   prefix: string;
+  uiLocale: Locale;
   locale: string;
   timezone: string;
 }) {
   return (
     <div className="identity-form-grid">
       <div className="identity-field">
-        <label htmlFor={`${prefix}-locale`}>Language</label>
+        <label htmlFor={`${prefix}-locale`}>{translate(uiLocale, 'common.language')}</label>
         <select id={`${prefix}-locale`} name="locale" defaultValue={locale}>
           <option value="en">English</option>
           <option value="ar">العربية</option>
         </select>
       </div>
       <div className="identity-field">
-        <label htmlFor={`${prefix}-timezone`}>Timezone</label>
+        <label htmlFor={`${prefix}-timezone`}>{translate(uiLocale, 'settings.timezone')}</label>
         <input
           id={`${prefix}-timezone`}
           name="timezone"
@@ -353,19 +377,22 @@ function MfaOption({
   );
 }
 
-function firstFailure(...results: Array<{ kind: string; detail?: string }>): string | undefined {
+function firstFailure(
+  locale: Locale,
+  ...results: Array<{ kind: string; detail?: string }>
+): string | undefined {
   const result = results.find((item) => item.kind !== 'success');
   if (!result) return undefined;
-  if (result.kind === 'authentication_required')
-    return 'Sign in and select an active organization.';
-  if (result.kind === 'configuration_error') return 'The server identity API is not configured.';
-  return result.detail ?? 'The identity API could not load this workspace.';
+  if (result.kind === 'authentication_required') return translate(locale, 'settings.error.signIn');
+  if (result.kind === 'configuration_error')
+    return translate(locale, 'settings.error.notConfigured');
+  return translate(locale, 'settings.error.loadFailed');
 }
 
-function memberName(member: MemberList['items'][number]): string {
+function memberName(locale: Locale, member: MemberList['items'][number]): string {
   return (
     [member.firstName, member.lastName].filter(Boolean).join(' ') ||
     member.email ||
-    'Unnamed member'
+    translate(locale, 'settings.unnamedMember')
   );
 }
