@@ -2,6 +2,8 @@
 
 import { useActionState, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useTranslations } from '../../i18n/client';
+import { translatePlural } from '../../i18n/messages';
 import { assignBulkTag, type BulkTagState } from './actions';
 
 const initialState: BulkTagState = {};
@@ -23,6 +25,7 @@ export function BulkTagForm({
   customers: readonly Customer[];
   tags: readonly Tag[];
 }) {
+  const { locale, t } = useTranslations();
   const [state, action] = useActionState(assignBulkTag, initialState);
   const [submissionId, setSubmissionId] = useState('');
   useEffect(() => {
@@ -30,16 +33,16 @@ export function BulkTagForm({
   }, []);
 
   if (!customers.length || !tags.length) {
-    return <p className="muted">Create a customer and a tag before using bulk assignment.</p>;
+    return <p className="muted">{t('bulkTag.needCustomerTag')}</p>;
   }
   return (
     <form action={action} className="customer-form">
       <input type="hidden" name="submissionId" value={submissionId} readOnly />
       <label>
-        Tag
+        {t('customers.tag')}
         <select name="tagId" defaultValue="" required>
           <option disabled value="">
-            Select a tag
+            {t('bulkTag.selectTag')}
           </option>
           {tags.map((tag) => (
             <option key={tag.id} value={tag.id}>
@@ -49,7 +52,7 @@ export function BulkTagForm({
         </select>
       </label>
       <fieldset>
-        <legend>Select up to 100 customers</legend>
+        <legend>{t('bulkTag.selectCustomers')}</legend>
         <ul className="detail-list">
           {customers.map((customer) => (
             <li key={customer.id}>
@@ -68,8 +71,9 @@ export function BulkTagForm({
       ) : null}
       {state.assignedCount !== undefined ? (
         <p className="merge-success" role="status">
-          {state.assignedCount} customer(s) tagged; {state.alreadyAssignedCount ?? 0} already had
-          the tag.
+          {translatePlural(locale, 'bulkTag.result', state.assignedCount, {
+            already: state.alreadyAssignedCount ?? 0,
+          })}
         </p>
       ) : null}
     </form>
@@ -77,10 +81,11 @@ export function BulkTagForm({
 }
 
 function Submit({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslations();
   const { pending } = useFormStatus();
   return (
     <button className="action" type="submit" disabled={disabled || pending}>
-      {pending ? 'Assigning tags…' : 'Assign tag to selected customers'}
+      {pending ? t('bulkTag.assigning') : t('bulkTag.assign')}
     </button>
   );
 }

@@ -1,6 +1,13 @@
 'use server';
 
 import { cookies } from 'next/headers';
+import { translate, type MessageKey } from '../../i18n/messages';
+import { getLocale } from '../../i18n/server';
+
+// User-visible errors follow the request locale.
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 export interface SuppressionState {
   error?: string;
@@ -16,14 +23,14 @@ export async function suppressCustomerChannel(
   const reason = value(formData.get('reason'));
   const idempotencyKey = value(formData.get('submissionId'));
   if (!customerId || !channel || !reason || !idempotencyKey)
-    return { error: 'Choose a channel and provide a reason.' };
+    return { error: await tr('customerDetail.error.optOutFields') };
 
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
   if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization before recording an opt-out.' };
+    return { error: await tr('customerDetail.error.optOutSignIn') };
   try {
     const response = await fetch(
       new URL(`/v1/customers/${encodeURIComponent(customerId)}/suppressions`, baseUrl),
@@ -38,10 +45,10 @@ export async function suppressCustomerChannel(
         body: JSON.stringify({ channel, reason }),
       },
     );
-    if (!response.ok) return { error: 'The opt-out could not be recorded.' };
+    if (!response.ok) return { error: await tr('customerDetail.error.optOutFailed') };
     return { suppressed: true };
   } catch {
-    return { error: 'The customer API is currently unavailable.' };
+    return { error: await tr('customerDetail.apiUnavailable') };
   }
 }
 

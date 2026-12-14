@@ -2,11 +2,14 @@
 
 import { useActionState, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
+import { enumLabel } from '../../i18n/enums';
+import { useTranslations } from '../../i18n/client';
 import { suppressCustomerChannel, type SuppressionState } from './suppression-actions';
 
 const initialState: SuppressionState = {};
 
 export function SuppressionForm({ customerId }: { customerId: string }) {
+  const { locale, t } = useTranslations();
   const [state, action] = useActionState(suppressCustomerChannel, initialState);
   const [submissionId, setSubmissionId] = useState('');
 
@@ -19,21 +22,20 @@ export function SuppressionForm({ customerId }: { customerId: string }) {
       <input type="hidden" name="customerId" value={customerId} />
       <input type="hidden" name="submissionId" value={submissionId} readOnly />
       <label>
-        Channel
+        {t('customerDetail.channel')}
         <select name="channel" defaultValue="" required>
           <option disabled value="">
-            Select a channel
+            {t('customerDetail.selectChannel')}
           </option>
-          <option value="EMAIL">Email</option>
-          <option value="SMS">SMS</option>
-          <option value="WHATSAPP">WhatsApp</option>
-          <option value="MESSENGER">Messenger</option>
-          <option value="INSTAGRAM">Instagram</option>
-          <option value="PUSH">Push</option>
+          {['EMAIL', 'SMS', 'WHATSAPP', 'MESSENGER', 'INSTAGRAM', 'PUSH'].map((channel) => (
+            <option key={channel} value={channel}>
+              {enumLabel(locale, 'channel', channel)}
+            </option>
+          ))}
         </select>
       </label>
       <label>
-        Opt-out reason
+        {t('customerDetail.optOutReason')}
         <textarea name="reason" minLength={3} maxLength={500} required />
       </label>
       <Submit disabled={!submissionId} />
@@ -44,7 +46,7 @@ export function SuppressionForm({ customerId }: { customerId: string }) {
       ) : null}
       {state.suppressed ? (
         <p className="merge-success" role="status">
-          Opt-out recorded. Opt-ins are accepted only from verified provider consent events.
+          {t('customerDetail.optOutRecorded')}
         </p>
       ) : null}
     </form>
@@ -52,10 +54,11 @@ export function SuppressionForm({ customerId }: { customerId: string }) {
 }
 
 function Submit({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslations();
   const { pending } = useFormStatus();
   return (
     <button className="action" type="submit" disabled={disabled || pending}>
-      {pending ? 'Recording…' : 'Record opt-out'}
+      {pending ? t('customerDetail.recording') : t('customerDetail.recordOptOut')}
     </button>
   );
 }

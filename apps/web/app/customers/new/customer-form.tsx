@@ -2,11 +2,13 @@
 
 import { useActionState, useEffect, useState } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useTranslations } from '../../i18n/client';
 import { createCustomer, type CustomerCreationState } from './actions';
 
 const initialState: CustomerCreationState = {};
 
 export function CustomerForm() {
+  const { t } = useTranslations();
   const [state, formAction] = useActionState(createCustomer, initialState);
   const [submissionId, setSubmissionId] = useState('');
 
@@ -19,27 +21,27 @@ export function CustomerForm() {
       <input name="submissionId" type="hidden" value={submissionId} readOnly />
       <div className="customer-form-grid">
         <label>
-          Display name
+          {t('customerNew.displayName')}
           <input name="displayName" autoComplete="name" maxLength={300} />
         </label>
         <label>
-          Company
+          {t('customerNew.company')}
           <input name="companyName" autoComplete="organization" maxLength={300} />
         </label>
         <label>
-          First name
+          {t('customerNew.firstName')}
           <input name="firstName" autoComplete="given-name" maxLength={150} />
         </label>
         <label>
-          Last name
+          {t('customerNew.lastName')}
           <input name="lastName" autoComplete="family-name" maxLength={150} />
         </label>
         <label>
-          Email
+          {t('customerNew.email')}
           <input name="email" autoComplete="email" inputMode="email" type="email" maxLength={320} />
         </label>
         <label>
-          Phone
+          {t('customerNew.phone')}
           <input
             name="phone"
             autoComplete="tel"
@@ -49,15 +51,15 @@ export function CustomerForm() {
           />
         </label>
         <label>
-          Preferred language
+          {t('customerNew.preferredLanguage')}
           <select name="preferredLanguage" defaultValue="">
-            <option value="">Not set</option>
+            <option value="">{t('customerDetail.notSet')}</option>
             <option value="en">English</option>
-            <option value="ar">Arabic</option>
+            <option value="ar">العربية</option>
           </select>
         </label>
         <label>
-          Timezone
+          {t('customerNew.timezone')}
           <input name="timezone" autoComplete="off" placeholder="Africa/Cairo" maxLength={100} />
         </label>
       </div>
@@ -72,10 +74,11 @@ export function CustomerForm() {
 }
 
 function CustomerSubmit({ disabled }: { disabled: boolean }) {
+  const { t } = useTranslations();
   const { pending } = useFormStatus();
   return (
     <button className="action" type="submit" disabled={disabled || pending}>
-      {pending ? 'Creating customer…' : 'Create customer'}
+      {pending ? t('customerNew.creating') : t('customers.create')}
     </button>
   );
 }

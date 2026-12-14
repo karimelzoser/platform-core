@@ -3,6 +3,13 @@
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { parseCustomerImportCsv } from './csv';
+import { translate, type MessageKey } from '../../i18n/messages';
+import { getLocale } from '../../i18n/server';
+
+// User-visible errors follow the request locale.
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 export interface ImportState {
   error?: string;
@@ -15,15 +22,14 @@ export async function importCustomers(
 ): Promise<ImportState> {
   const file = formData.get('file');
   if (!(file instanceof File) || file.size === 0 || file.size > 500_000)
-    return { error: 'Choose a CSV file no larger than 500 KB.' };
+    return { error: await tr('customerImport.error.file') };
   const parsed = parseCustomerImportCsv(await file.text());
-  if (!('customers' in parsed)) return parsed;
+  if (!('customers' in parsed)) return { error: await tr(parsed.errorKey) };
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId || !baseUrl)
-    return { error: 'Sign in and select an organization first.' };
+  if (!token || !tenantId || !baseUrl) return { error: await tr('customerImport.error.signIn') };
   try {
     const response = await fetch(new URL('/v1/customers/import', baseUrl), {
       method: 'POST',
@@ -35,10 +41,9 @@ export async function importCustomers(
       },
       body: JSON.stringify({ customers: parsed.customers }),
     });
-    if (!response.ok)
-      return { error: 'Import failed. No rows were saved; review names and contact identities.' };
+    if (!response.ok) return { error: await tr('customerImport.error.failed') };
     return { count: parsed.customers.length };
   } catch {
-    return { error: 'The customer API is currently unavailable.' };
+    return { error: await tr('customerDetail.apiUnavailable') };
   }
 }

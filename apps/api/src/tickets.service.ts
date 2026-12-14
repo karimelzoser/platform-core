@@ -7,8 +7,65 @@ import { sql, withTenantTransaction, type PlatformTransaction } from '@platform/
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { ApiDatabaseService } from './api-database.service.js';
+import { likePattern } from './list-query.js';
 
 export type TicketPriority = 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT';
+export type TicketStatus = 'OPEN' | 'PENDING' | 'RESOLVED' | 'CLOSED';
+
+export interface TicketListQuery {
+  search?: string | undefined;
+  status?: TicketStatus | undefined;
+  priority?: TicketPriority | undefined;
+  /** User UUID, or 'unassigned'. */
+  assigneeId?: string | undefined;
+  limit: number;
+  offset: number;
+}
+
+export type TicketSlaState = 'NONE' | 'ON_TRACK' | 'DUE_SOON' | 'BREACHED' | 'PAUSED' | 'MET';
+
+export interface TicketSlaSummary {
+  state: TicketSlaState;
+  /** Which clock is next: first response until answered, then resolution. */
+  clock: 'FIRST_RESPONSE' | 'RESOLUTION' | null;
+  dueAt: Date | null;
+}
+
+const SLA_DUE_SOON_MS = 60 * 60 * 1000;
+
+/**
+ * SLA visibility for list rows, derived only from committed ticket clocks.
+ * Paused (PENDING) tickets report PAUSED instead of a false breach; the
+ * worker remains the authority that records breach/escalation events.
+ */
+export function ticketSlaSummary(
+  ticket: {
+    status: string;
+    firstResponseDueAt: Date | null;
+    resolutionDueAt: Date | null;
+    firstResponseAt: Date | null;
+    slaPausedAt: Date | null;
+    resolvedAt: Date | null;
+  },
+  now: Date,
+): TicketSlaSummary {
+  const clock =
+    ticket.firstResponseAt === null && ticket.firstResponseDueAt !== null
+      ? ('FIRST_RESPONSE' as const)
+      : ticket.resolutionDueAt !== null
+        ? ('RESOLUTION' as const)
+        : null;
+  const dueAt = clock === 'FIRST_RESPONSE' ? ticket.firstResponseDueAt : ticket.resolutionDueAt;
+  if (clock === null || dueAt === null) return { state: 'NONE', clock: null, dueAt: null };
+  if (ticket.resolvedAt !== null || ticket.status === 'RESOLVED' || ticket.status === 'CLOSED')
+    return { state: 'MET', clock, dueAt };
+  if (ticket.slaPausedAt !== null || ticket.status === 'PENDING')
+    return { state: 'PAUSED', clock, dueAt };
+  const remaining = dueAt.getTime() - now.getTime();
+  if (remaining < 0) return { state: 'BREACHED', clock, dueAt };
+  if (remaining <= SLA_DUE_SOON_MS) return { state: 'DUE_SOON', clock, dueAt };
+  return { state: 'ON_TRACK', clock, dueAt };
+}
 export type TicketResolutionStatus = 'OPEN' | 'RESOLVED';
 export type TicketSlaStatus = 'OPEN' | 'PENDING';
 
@@ -41,29 +98,117 @@ export class TicketsService {
     private readonly commands: CommandExecutor,
   ) {}
 
-  public async list(context: TenantRequestContext) {
+  /**
+   * Ticket queue: search (title/customer), status/priority/assignee
+   * filters, customer + assignee names and SLA clocks in every row.
+   * Open work sorts by next SLA due first so breaches surface at the top;
+   * resolved/closed work follows by recency. RLS scopes the tenant; joins
+   * are tenant-qualified. One count query + one page query.
+   */
+  public async list(context: TenantRequestContext, query: TicketListQuery) {
+    const pattern = query.search ? likePattern(query.search) : null;
+    const status = query.status ?? null;
+    const priority = query.priority ?? null;
+    const assigneeId =
+      query.assigneeId && query.assigneeId !== 'unassigned' ? query.assigneeId : null;
+    const unassignedOnly = query.assigneeId === 'unassigned';
+    const now = new Date();
     return withTenantTransaction(this.database.database, context, async (transaction) => {
+      const where = sql`
+        where (${status}::text is null or ticket.status = ${status})
+          and (${priority}::text is null or ticket.priority = ${priority})
+          and (${assigneeId}::uuid is null or ticket.assigned_to = ${assigneeId}::uuid)
+          and (not ${unassignedOnly} or ticket.assigned_to is null)
+          and (
+            ${pattern}::text is null
+            or ticket.title ilike ${pattern} escape '\\'
+            or coalesce(customer.display_name, '') ilike ${pattern} escape '\\'
+            or coalesce(customer.first_name, '') ilike ${pattern} escape '\\'
+            or coalesce(customer.last_name, '') ilike ${pattern} escape '\\'
+            or coalesce(customer.company_name, '') ilike ${pattern} escape '\\'
+          )`;
+      const counted = await sql<{ total: number }>`
+        select count(*)::integer as total
+        from tickets.records as ticket
+        left join crm.customers as customer
+          on customer.tenant_id = ticket.tenant_id and customer.id = ticket.customer_id
+        ${where}`.execute(transaction);
       const response = await sql<{
         id: string;
         title: string;
         status: string;
         priority: string;
         customer_id: string | null;
+        customer_name: string | null;
         conversation_id: string | null;
         assigned_to: string | null;
+        assignee_name: string | null;
+        first_response_due_at: Date | null;
+        resolution_due_at: Date | null;
+        first_response_at: Date | null;
+        sla_paused_at: Date | null;
+        resolved_at: Date | null;
         created_at: Date;
-      }>`select id, title, status, priority, customer_id, conversation_id, assigned_to, created_at
-        from tickets.records order by created_at desc, id desc limit 100`.execute(transaction);
-      return response.rows.map((row) => ({
-        id: row.id,
-        title: row.title,
-        status: row.status,
-        priority: row.priority,
-        customerId: row.customer_id,
-        conversationId: row.conversation_id,
-        assignedTo: row.assigned_to,
-        createdAt: row.created_at,
-      }));
+      }>`select ticket.id, ticket.title, ticket.status, ticket.priority,
+          ticket.customer_id, ticket.conversation_id, ticket.assigned_to,
+          ticket.first_response_due_at, ticket.resolution_due_at, ticket.first_response_at,
+          ticket.sla_paused_at, ticket.resolved_at, ticket.created_at,
+          coalesce(
+            nullif(trim(customer.display_name), ''),
+            nullif(trim(concat_ws(' ', customer.first_name, customer.last_name)), ''),
+            customer.company_name
+          ) as customer_name,
+          coalesce(
+            nullif(trim(concat_ws(' ', assignee.first_name, assignee.last_name)), ''),
+            assignee.email
+          ) as assignee_name
+        from tickets.records as ticket
+        left join crm.customers as customer
+          on customer.tenant_id = ticket.tenant_id and customer.id = ticket.customer_id
+        left join identity.users as assignee on assignee.id = ticket.assigned_to
+        ${where}
+        order by
+          case when ticket.status in ('OPEN', 'PENDING') then 0 else 1 end,
+          case
+            when ticket.status in ('OPEN', 'PENDING') then coalesce(
+              case when ticket.first_response_at is null
+                then ticket.first_response_due_at end,
+              ticket.resolution_due_at
+            )
+          end asc nulls last,
+          ticket.created_at desc, ticket.id desc
+        limit ${query.limit} offset ${query.offset}`.execute(transaction);
+      return {
+        items: response.rows.map((row) => ({
+          id: row.id,
+          title: row.title,
+          status: row.status,
+          priority: row.priority,
+          customerId: row.customer_id,
+          customerName: row.customer_name,
+          conversationId: row.conversation_id,
+          assignedTo: row.assigned_to,
+          assigneeName: row.assignee_name,
+          firstResponseDueAt: row.first_response_due_at,
+          resolutionDueAt: row.resolution_due_at,
+          firstResponseAt: row.first_response_at,
+          sla: ticketSlaSummary(
+            {
+              status: row.status,
+              firstResponseDueAt: row.first_response_due_at,
+              resolutionDueAt: row.resolution_due_at,
+              firstResponseAt: row.first_response_at,
+              slaPausedAt: row.sla_paused_at,
+              resolvedAt: row.resolved_at,
+            },
+            now,
+          ),
+          createdAt: row.created_at,
+        })),
+        total: counted.rows[0]?.total ?? 0,
+        limit: query.limit,
+        offset: query.offset,
+      };
     });
   }
 
@@ -202,6 +347,9 @@ export class TicketsService {
         permission: 'tickets.sla.manage',
         risk: 'HIGH',
         resource: () => ({ type: 'ticket_sla_policy', id: slaPolicyId }),
+        // Approval execution supplies the policy id (stable target); a direct
+        // create mints it per attempt.
+        resourceIdentity: policyId ? ('target' as const) : ('generated' as const),
         event: { type: 'tickets.sla_policy.created', data: (_input, result) => result },
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {
@@ -269,6 +417,7 @@ export class TicketsService {
         permission: 'tickets.create',
         risk: 'LOW',
         resource: () => ({ type: 'ticket', id: ticketId }),
+        resourceIdentity: 'generated',
         event: { type: 'tickets.record.created', data: (_input, result) => result },
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {
@@ -404,6 +553,7 @@ export class TicketsService {
     idempotencyKey: string,
     ticketId: string,
     assigneeId: string | null,
+    approvalId?: string,
   ): Promise<CommandResult<{ ticketId: string; assigneeId: string | null }>> {
     return this.commands.execute(
       {
@@ -425,7 +575,12 @@ export class TicketsService {
           return { ticketId, assigneeId };
         },
       },
-      { context, input: { ticketId, assigneeId }, idempotencyKey },
+      {
+        context,
+        input: { ticketId, assigneeId },
+        idempotencyKey,
+        ...(approvalId ? { approvalId } : {}),
+      },
     );
   }
 
@@ -434,6 +589,7 @@ export class TicketsService {
     idempotencyKey: string,
     ticketId: string,
     status: TicketResolutionStatus,
+    approvalId?: string,
   ): Promise<CommandResult<{ ticketId: string; status: TicketResolutionStatus }>> {
     const action = status === 'RESOLVED' ? 'tickets.record.resolve' : 'tickets.record.reopen';
     const eventType = status === 'RESOLVED' ? 'tickets.record.resolved' : 'tickets.record.reopened';
@@ -473,7 +629,12 @@ export class TicketsService {
           return { ticketId, status };
         },
       },
-      { context, input: { ticketId, status }, idempotencyKey },
+      {
+        context,
+        input: { ticketId, status },
+        idempotencyKey,
+        ...(approvalId ? { approvalId } : {}),
+      },
     );
   }
 

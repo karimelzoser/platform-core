@@ -2,6 +2,7 @@
 
 import { useActionState } from 'react';
 import { useFormStatus } from 'react-dom';
+import { useTranslations } from '../../i18n/client';
 import { assignCustomerToSegment, type SegmentAssignmentState } from './segment-actions';
 
 const initialState: SegmentAssignmentState = {};
@@ -18,17 +19,18 @@ export function SegmentAssignmentForm({
   customerId: string;
   segments: readonly StaticSegment[];
 }) {
+  const { t } = useTranslations();
   const [state, action] = useActionState(assignCustomerToSegment, initialState);
-  if (!segments.length) return <p className="muted">No active static segments are available.</p>;
+  if (!segments.length) return <p className="muted">{t('customerDetail.noStaticSegments')}</p>;
 
   return (
     <form action={action} className="customer-form">
       <input type="hidden" name="customerId" value={customerId} />
       <label>
-        Add to static segment
+        {t('customerDetail.addToSegment')}
         <select name="segmentId" defaultValue="" required>
           <option disabled value="">
-            Select a segment
+            {t('customerDetail.selectSegment')}
           </option>
           {segments.map((segment) => (
             <option key={segment.id} value={segment.id}>
@@ -46,8 +48,8 @@ export function SegmentAssignmentForm({
       {state.assigned !== undefined ? (
         <p className="merge-success" role="status">
           {state.assigned
-            ? 'Customer added to the static segment.'
-            : 'Customer is already in that segment.'}
+            ? t('customerDetail.addedToSegment')
+            : t('customerDetail.alreadyInSegment')}
         </p>
       ) : null}
     </form>
@@ -55,10 +57,11 @@ export function SegmentAssignmentForm({
 }
 
 function Submit() {
+  const { t } = useTranslations();
   const { pending } = useFormStatus();
   return (
     <button className="action" type="submit" disabled={pending}>
-      {pending ? 'Adding…' : 'Add customer'}
+      {pending ? t('customerDetail.adding') : t('customerDetail.addCustomer')}
     </button>
   );
 }

@@ -1,46 +1,46 @@
+import { getTranslations } from '../../../../i18n/server';
 import { MergeRequestForm } from './merge-request-form';
 export default async function MergeReviewPage({
   params,
 }: {
   params: Promise<{ customerId: string; targetCustomerId: string }>;
 }) {
+  const { t } = await getTranslations();
   const { customerId, targetCustomerId } = await params;
   if (customerId === targetCustomerId)
     return (
       <main className="customers-page">
-        <p className="form-error">Source and target must be different customers.</p>
+        <p className="form-error">{t('customerMerge.different')}</p>
       </main>
     );
   return (
     <main className="customers-page">
       <a className="back-link" href={`/customers/${customerId}`}>
-        Back to source customer
+        {t('customerMerge.back')}
       </a>
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">HIGH-RISK CUSTOMER MERGE</p>
-          <h1>Review canonical customer</h1>
-          <p>
-            <strong>Source</strong> will become merged and historical. <strong>Target</strong>{' '}
-            remains canonical.
-          </p>
+          <p className="eyebrow">{t('customerMerge.eyebrow')}</p>
+          <h1>{t('customerMerge.title')}</h1>
+          <p>{t('customerMerge.intro')}</p>
         </div>
       </header>
       <section className="customer-card customer-card-wide">
         <dl className="detail-list definitions">
           <div>
-            <dt>Source</dt>
-            <dd>{customerId}</dd>
+            <dt>{t('customerMerge.source')}</dt>
+            <dd>
+              <bdi>{customerId}</bdi>
+            </dd>
           </div>
           <div>
-            <dt>Target</dt>
-            <dd>{targetCustomerId}</dd>
+            <dt>{t('customerMerge.target')}</dt>
+            <dd>
+              <bdi>{targetCustomerId}</bdi>
+            </dd>
           </div>
         </dl>
-        <p className="muted">
-          Contact points, identities, external identities, addresses, preferences, tags, and
-          segments are reconciled only after an independent approval.
-        </p>
+        <p className="muted">{t('customerMerge.note')}</p>
       </section>
       <MergeRequestForm sourceCustomerId={customerId} targetCustomerId={targetCustomerId} />
     </main>

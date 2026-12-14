@@ -3,6 +3,13 @@
 import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { translate, type MessageKey } from '../../i18n/messages';
+import { getLocale } from '../../i18n/server';
+
+// User-visible errors follow the request locale.
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 export interface CustomerCreationState {
   error?: string;
@@ -26,9 +33,8 @@ export async function createCustomer(
   const token = (await cookies()).get('platform_access_token')?.value;
   const tenantId = (await cookies()).get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId)
-    return { error: 'Sign in and select an organization before creating a customer.' };
-  if (!baseUrl) return { error: 'Customer workspace configuration is incomplete.' };
+  if (!token || !tenantId) return { error: await tr('customerNew.error.signIn') };
+  if (!baseUrl) return { error: await tr('customerNew.error.notConfigured') };
 
   const contactPoints: NewContactPoint[] = [
     contactPoint('EMAIL', formData.get('email'), 'Email'),
@@ -44,7 +50,7 @@ export async function createCustomer(
     contactPoints,
   };
   if (!body.displayName && !body.firstName && !body.lastName && !body.companyName) {
-    return { error: 'Add a name or company before saving this customer.' };
+    return { error: await tr('customerNew.error.nameRequired') };
   }
 
   const suppliedKey = optionalValue(formData.get('submissionId'));
@@ -61,19 +67,18 @@ export async function createCustomer(
       body: JSON.stringify(body),
     });
     if (response.status === 401 || response.status === 403) {
-      return { error: 'Your session no longer has permission to create customers.' };
+      return { error: await tr('customerNew.error.noPermission') };
     }
     if (response.status === 409) {
-      return { error: 'This customer conflicts with an existing canonical identity or request.' };
+      return { error: await tr('customerNew.error.conflict') };
     }
-    if (!response.ok)
-      return { error: 'The customer could not be saved. Review the fields and try again.' };
+    if (!response.ok) return { error: await tr('customerNew.error.saveFailed') };
     const result = (await response.json()) as CreatedCustomerResponse;
     if (!isCreatedCustomerResponse(result))
-      return { error: 'The customer API returned an invalid response.' };
+      return { error: await tr('customerNew.error.invalidResponse') };
     customerId = result.result.customerId;
   } catch {
-    return { error: 'The customer API is currently unavailable. Nothing was saved.' };
+    return { error: await tr('customerNew.error.unavailable') };
   }
   redirect(`/customers/${customerId}`);
 }

@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 
 export type PlatformApiResult<T> =
   | { kind: 'success'; data: T }
+  | { kind: 'approval_required'; approvalId: string; action: string }
   | { kind: 'authentication_required' }
   | { kind: 'configuration_error' }
   | { kind: 'error'; detail: string };
@@ -10,7 +11,7 @@ export type PlatformApiResult<T> =
 export async function platformRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST';
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     body?: Record<string, unknown>;
     idempotent?: boolean;
     approvalId?: string | undefined;
@@ -40,6 +41,24 @@ export async function platformRequest<T>(
       cache: 'no-store',
     });
     if (response.status === 401) return { kind: 'authentication_required' };
+    // HTTP 202: the action was NOT done. The backend saved an approval
+    // request for a second person and returned its id. Treating this as
+    // success would tell the person e.g. "Campaign launched" when nothing
+    // launched, so it is its own result kind.
+    if (response.status === 202) {
+      const body = (await response.json().catch(() => null)) as {
+        approvalId?: unknown;
+        action?: unknown;
+      } | null;
+      if (typeof body?.approvalId === 'string') {
+        return {
+          kind: 'approval_required',
+          approvalId: body.approvalId,
+          action: typeof body.action === 'string' ? body.action : '',
+        };
+      }
+      return { kind: 'error', detail: 'This needs approval from a second person.' };
+    }
     if (!response.ok) {
       return {
         kind: 'error',
@@ -56,6 +75,7 @@ export function apiMessage(result: PlatformApiResult<unknown>): string {
   if (result.kind === 'authentication_required') return 'Sign in and select an organization first.';
   if (result.kind === 'configuration_error') return 'The server API is not configured.';
   if (result.kind === 'error') return result.detail;
+  if (result.kind === 'approval_required') return 'Waiting for approval from a second person.';
   return 'Completed.';
 }
 

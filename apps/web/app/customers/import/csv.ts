@@ -11,21 +11,22 @@ export interface CustomerImportRow {
   }>;
 }
 
-export type CustomerImportCsvResult = { customers: CustomerImportRow[] } | { error: string };
+import type { MessageKey } from '../../i18n/messages';
+
+/** Parse errors carry catalog keys; the action translates them. */
+export type CustomerImportCsvResult = { customers: CustomerImportRow[] } | { errorKey: MessageKey };
 
 export function parseCustomerImportCsv(text: string): CustomerImportCsvResult {
   const parsedRows = parseCsvRows(text.replace(/^\uFEFF/, ''));
-  if (!parsedRows) return { error: 'CSV contains an unterminated quoted field.' };
+  if (!parsedRows) return { errorKey: 'customerImport.error.unterminated' };
   const rows = parsedRows.filter((row) => row.some((cell) => cell.trim()));
   const [header, ...data] = rows;
   if (
     !header ||
     header.join(',').toLowerCase() !== 'display_name,first_name,last_name,company_name,email,phone'
   )
-    return {
-      error: 'CSV header must be: display_name,first_name,last_name,company_name,email,phone',
-    };
-  if (!data.length || data.length > 100) return { error: 'CSV must contain one to 100 data rows.' };
+    return { errorKey: 'customerImport.error.header' };
+  if (!data.length || data.length > 100) return { errorKey: 'customerImport.error.rows' };
   const customers = data.map((row) => {
     const [
       displayName = '',
@@ -70,7 +71,7 @@ export function parseCustomerImportCsv(text: string): CustomerImportCsvResult {
         !customer.displayName && !customer.firstName && !customer.lastName && !customer.companyName,
     )
   )
-    return { error: 'Every row requires a display name, personal name, or company name.' };
+    return { errorKey: 'customerImport.error.nameRequired' };
   return { customers };
 }
 

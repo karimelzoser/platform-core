@@ -152,3 +152,47 @@ void test('ticket command input rejects invalid IDs before reaching the service'
     BadRequestException,
   );
 });
+
+void test('ticket list validates filters and passes a bounded query to the service', async () => {
+  let captured: unknown;
+  const controller = new TicketsController(
+    {
+      resolve: () =>
+        Promise.resolve({
+          tenantId,
+          actorId: '11111111-1111-1111-1111-111111111111',
+          subject: 'test-subject-a',
+          requestId: 'ticket-list-test',
+          correlationId: 'ticket-list-test',
+          actorType: 'USER',
+          permissions: ['tickets.read'],
+        }),
+    } as unknown as AuthenticatedContextService,
+    {
+      list: (_context: unknown, query: unknown) => {
+        captured = query;
+        return Promise.resolve({ items: [], total: 0, limit: 50, offset: 0 });
+      },
+    } as unknown as TicketsService,
+  );
+  const auth = ['Bearer <redacted>', tenantId, 'ticket-list-test'] as const;
+
+  await controller.list(...auth, 'refund', 'OPEN', 'URGENT', 'unassigned', undefined, undefined);
+  assert.deepEqual(captured, {
+    search: 'refund',
+    status: 'OPEN',
+    priority: 'URGENT',
+    assigneeId: 'unassigned',
+    limit: 50,
+    offset: 0,
+  });
+
+  await assert.rejects(
+    controller.list(...auth, undefined, 'WAITING', undefined, undefined, undefined, undefined),
+    /status must be one of/,
+  );
+  await assert.rejects(
+    controller.list(...auth, undefined, undefined, 'CRITICAL', undefined, undefined, undefined),
+    /priority must be one of/,
+  );
+});

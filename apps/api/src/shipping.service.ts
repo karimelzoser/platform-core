@@ -303,6 +303,7 @@ export class ShippingService {
           type: 'shipping.carrier_account',
           id: carrierAccountId,
         }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.carrier_account.created',
           data: () => ({
@@ -452,6 +453,7 @@ export class ShippingService {
         permission: 'shipping.shipments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'shipping.shipment', id: shipmentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.shipment.created',
           data: () => ({
@@ -1099,14 +1101,82 @@ export class ShippingService {
           await this.prepareProviderAction(transaction, context.tenantId, shipment, validated);
 
           const actionType = `shipping.shipment.${validated.operation.toLowerCase()}`;
+          // Enrich the typed action with the canonical shipment data a
+          // carrier adapter needs (destination, service, packages,
+          // declared value, existing provider reference) so label/rate
+          // calls do not depend on adapter-side lookups.
+          const detail = await sql<{
+            destination: Record<string, unknown>;
+            declared_value_minor: string | number | null;
+            declared_value_currency: string | null;
+            service_code: string | null;
+            external_shipment_id: string | null;
+          }>`
+            select shipment.destination, shipment.declared_value_minor,
+                   shipment.declared_value_currency, service.service_code,
+                   reference.external_id as external_shipment_id
+            from shipping.shipments as shipment
+            left join shipping.carrier_services as service
+              on service.tenant_id = shipment.tenant_id
+             and service.carrier_account_id = shipment.carrier_account_id
+             and service.id = shipment.carrier_service_id
+            left join shipping.provider_references as reference
+              on reference.tenant_id = shipment.tenant_id
+             and reference.carrier_account_id = shipment.carrier_account_id
+             and reference.entity_type = 'SHIPMENT'
+             and reference.canonical_id = shipment.id
+             and reference.state = 'ACTIVE'
+            where shipment.tenant_id = ${context.tenantId}::uuid
+              and shipment.id = ${validated.shipmentId}::uuid
+          `.execute(transaction);
+          const packages = await sql<{
+            weight_grams: number | null;
+            length_mm: number | null;
+            width_mm: number | null;
+            height_mm: number | null;
+          }>`
+            select weight_grams, length_mm, width_mm, height_mm
+            from shipping.packages
+            where tenant_id = ${context.tenantId}::uuid
+              and shipment_id = ${validated.shipmentId}::uuid
+              and weight_grams is not null and weight_grams > 0
+            order by created_at
+            limit 50
+          `.execute(transaction);
+          const shipmentDetail = detail.rows[0];
           const providerInput = {
             canonicalShipmentId: validated.shipmentId,
             canonicalOrderId: shipment.order_id,
             fulfillmentId: shipment.fulfillment_id,
             trackingNumber: shipment.tracking_number,
+            ...(shipmentDetail?.external_shipment_id
+              ? { externalShipmentId: shipmentDetail.external_shipment_id }
+              : {}),
+            ...(shipmentDetail?.service_code ? { serviceCode: shipmentDetail.service_code } : {}),
+            ...(shipmentDetail?.destination && Object.keys(shipmentDetail.destination).length > 0
+              ? { destination: validated.destination ?? shipmentDetail.destination }
+              : validated.destination
+                ? { destination: validated.destination }
+                : {}),
+            ...(packages.rows.length > 0
+              ? {
+                  packages: packages.rows.map((pkg) => ({
+                    weightGrams: pkg.weight_grams,
+                    ...(pkg.length_mm ? { lengthMm: pkg.length_mm } : {}),
+                    ...(pkg.width_mm ? { widthMm: pkg.width_mm } : {}),
+                    ...(pkg.height_mm ? { heightMm: pkg.height_mm } : {}),
+                  })),
+                }
+              : {}),
+            ...(shipmentDetail?.declared_value_minor !== null &&
+            shipmentDetail?.declared_value_minor !== undefined
+              ? { declaredValueMinor: Number(shipmentDetail.declared_value_minor) }
+              : {}),
+            ...(shipmentDetail?.declared_value_currency
+              ? { currency: shipmentDetail.declared_value_currency }
+              : {}),
             ...(validated.reason ? { reason: validated.reason } : {}),
             ...(validated.scheduledAt ? { scheduledAt: validated.scheduledAt } : {}),
-            ...(validated.destination ? { destination: validated.destination } : {}),
           };
 
           await sql`

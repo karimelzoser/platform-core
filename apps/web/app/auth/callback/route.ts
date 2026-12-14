@@ -15,7 +15,7 @@ export async function GET(request: NextRequest) {
   try {
     runtime = oidcRuntime();
   } catch {
-    return new NextResponse('Production identity is not configured.', { status: 503 });
+    return new NextResponse('Sign-in is not available right now.', { status: 503 });
   }
 
   const state = request.nextUrl.searchParams.get('state');
@@ -24,9 +24,9 @@ export async function GET(request: NextRequest) {
   const expectedState = request.cookies.get(STATE_COOKIE)?.value;
   const verifier = request.cookies.get(VERIFIER_COOKIE)?.value;
 
-  if (error) return failure(runtime.publicOrigin, `Identity provider error: ${error}`);
+  if (error) return failure(runtime.publicOrigin, 'provider');
   if (!state || !expectedState || state !== expectedState || !code || !verifier) {
-    return failure(runtime.publicOrigin, 'Authentication state could not be verified.');
+    return failure(runtime.publicOrigin, 'state');
   }
 
   try {
@@ -57,13 +57,14 @@ export async function GET(request: NextRequest) {
     clearTransientCookies(response);
     return response;
   } catch {
-    return failure(runtime.publicOrigin, 'Authentication token exchange failed.');
+    return failure(runtime.publicOrigin, 'exchange');
   }
 }
 
-function failure(origin: URL, message: string) {
+// The code is translated on the home page; never echo provider text.
+function failure(origin: URL, code: 'provider' | 'state' | 'exchange') {
   const target = new URL('/', origin);
-  target.searchParams.set('auth_error', message);
+  target.searchParams.set('auth_error', code);
   const response = NextResponse.redirect(target, 303);
   clearTransientCookies(response);
   return response;

@@ -1,10 +1,17 @@
 import type { Metadata } from 'next';
 import { cookies } from 'next/headers';
 import { notFound } from 'next/navigation';
+import { enumLabel } from '../../i18n/enums';
+import { formatDateTime, type Locale } from '../../i18n/locale';
+import { translate, type MessageKey } from '../../i18n/messages';
+import { getTranslations } from '../../i18n/server';
 import { SegmentAssignmentForm } from './segment-assignment-form';
 import { SuppressionForm } from './suppression-form';
 
-export const metadata: Metadata = { title: 'Customer profile | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: t('customerDetail.metaTitle') };
+}
 
 interface CustomerDetail {
   id: string;
@@ -71,9 +78,10 @@ export default async function CustomerDetailPage({
 }: {
   params: Promise<{ customerId: string }>;
 }) {
+  const { locale, t } = await getTranslations();
   const { customerId } = await params;
   const [result, segmentResult, timelineResult] = await Promise.all([
-    loadCustomer(customerId),
+    loadCustomer(locale, customerId),
     loadSegments(),
     loadTimeline(customerId),
   ]);
@@ -82,10 +90,10 @@ export default async function CustomerDetailPage({
     return (
       <main className="customers-page">
         <a className="back-link" href="/customers">
-          Back to customers
+          {t('customerDetail.back')}
         </a>
         <section className="state-panel customer-state" aria-live="polite">
-          <h1>{result.title}</h1>
+          <h1>{t(result.title)}</h1>
           <p>{result.detail}</p>
         </section>
       </main>
@@ -95,57 +103,63 @@ export default async function CustomerDetailPage({
   return (
     <main className="customers-page" aria-labelledby="customer-name">
       <a className="back-link" href="/customers">
-        Back to customers
+        {t('customerDetail.back')}
       </a>
       <header className="customer-profile-header">
         <div>
-          <p className="eyebrow">CUSTOMER 360</p>
-          <h1 id="customer-name">{displayName(customer)}</h1>
-          <p>{customer.companyName ?? 'Individual customer'}</p>
+          <p className="eyebrow">{t('customerDetail.eyebrow')}</p>
+          <h1 id="customer-name">{displayName(locale, customer)}</h1>
+          <p>{customer.companyName ?? t('customerDetail.individual')}</p>
         </div>
-        <span className="status-pill">{customer.status}</span>
+        <span className="status-pill">{enumLabel(locale, 'customerStatus', customer.status)}</span>
       </header>
       <div className="customer-detail-grid">
         <section className="customer-card" aria-labelledby="contact-heading">
-          <h2 id="contact-heading">Contact points</h2>
+          <h2 id="contact-heading">{t('customerDetail.contactPoints')}</h2>
           {customer.contacts.length ? (
             <ul className="detail-list">
               {customer.contacts.map((contact) => (
                 <li key={contact.id}>
-                  <strong>{contact.channel}</strong>
-                  <span>{contact.value}</span>
+                  <strong>{enumLabel(locale, 'channel', contact.channel)}</strong>
+                  <span>
+                    <bdi>{contact.value}</bdi>
+                  </span>
                   <small>
-                    {contact.isPrimary ? 'Primary · ' : ''}
-                    {contact.isVerified ? 'Verified' : contact.status}
+                    {contact.isPrimary ? t('customerDetail.primary') : ''}
+                    {contact.isVerified
+                      ? t('customerDetail.verified')
+                      : enumLabel(locale, 'contactStatus', contact.status)}
                   </small>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No contact points recorded.</p>
+            <p className="muted">{t('customerDetail.noContacts')}</p>
           )}
         </section>
         <section className="customer-card" aria-labelledby="profile-heading">
-          <h2 id="profile-heading">Profile</h2>
+          <h2 id="profile-heading">{t('customerDetail.profile')}</h2>
           <dl className="detail-list definitions">
             <div>
-              <dt>Language</dt>
-              <dd>{customer.preferredLanguage ?? 'Not set'}</dd>
+              <dt>{t('customerDetail.language')}</dt>
+              <dd>{customer.preferredLanguage ?? t('customerDetail.notSet')}</dd>
             </div>
             <div>
-              <dt>Timezone</dt>
-              <dd>{customer.timezone ?? 'Not set'}</dd>
+              <dt>{t('customerDetail.timezone')}</dt>
+              <dd>{customer.timezone ?? t('customerDetail.notSet')}</dd>
             </div>
             <div>
-              <dt>Tags</dt>
+              <dt>{t('customerDetail.tags')}</dt>
               <dd>
-                {customer.tags.length ? customer.tags.map((tag) => tag.name).join(', ') : 'None'}
+                {customer.tags.length
+                  ? customer.tags.map((tag) => tag.name).join(', ')
+                  : t('customerDetail.none')}
               </dd>
             </div>
           </dl>
         </section>
         <section className="customer-card" aria-labelledby="segments-heading">
-          <h2 id="segments-heading">Static segments</h2>
+          <h2 id="segments-heading">{t('customerDetail.staticSegments')}</h2>
           {segmentResult.kind === 'success' ? (
             <SegmentAssignmentForm
               customerId={customer.id}
@@ -154,84 +168,101 @@ export default async function CustomerDetailPage({
               )}
             />
           ) : (
-            <p className="muted">Static segments are currently unavailable.</p>
+            <p className="muted">{t('customerDetail.segmentsUnavailable')}</p>
           )}
-          <p className="muted">
-            Dynamic segment rules are under development and cannot be assigned here.
-          </p>
+          <p className="muted">{t('customerDetail.dynamicNote')}</p>
         </section>
         <section className="customer-card" aria-labelledby="consent-heading">
-          <h2 id="consent-heading">Communication consent</h2>
+          <h2 id="consent-heading">{t('customerDetail.consent')}</h2>
           {customer.preferences.length ? (
             <ul className="detail-list">
               {customer.preferences.map((preference) => (
                 <li key={preference.channel}>
-                  <strong>{preference.channel}</strong>
-                  <span>{preference.status}</span>
-                  <small>{preference.reason ?? 'No recorded reason'}</small>
+                  <strong>{enumLabel(locale, 'channel', preference.channel)}</strong>
+                  <span>{enumLabel(locale, 'consentStatus', preference.status)}</span>
+                  <small>{preference.reason ?? t('customerDetail.noReason')}</small>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No communication preferences have been recorded.</p>
+            <p className="muted">{t('customerDetail.noPreferences')}</p>
           )}
           <SuppressionForm customerId={customer.id} />
         </section>
         <section className="customer-card customer-card-wide" aria-labelledby="identity-heading">
-          <h2 id="identity-heading">Canonical identities</h2>
+          <h2 id="identity-heading">{t('customerDetail.identities')}</h2>
           {customer.identities.length ? (
             <ul className="detail-list">
               {customer.identities.map((identity) => (
                 <li key={identity.id}>
-                  <strong>{identity.keyType}</strong>
-                  <span>{identity.keyValue}</span>
-                  <small>{identity.verified ? 'Verified' : identity.state}</small>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No canonical identities recorded.</p>
-          )}
-        </section>
-        <section className="customer-card customer-card-wide" aria-labelledby="timeline-heading">
-          <h2 id="timeline-heading">Timeline</h2>
-          {timelineResult.kind === 'success' ? (
-            timelineResult.items.length ? (
-              <ul className="detail-list">
-                {timelineResult.items.map((item) => (
-                  <li key={`${item.kind}:${item.id}`}>
-                    <strong>{item.action}</strong>
-                    <span>{item.detail ?? 'Recorded customer activity'}</span>
-                    <small>
-                      {item.actorType ?? 'Historical record'} · {formatTimestamp(item.occurredAt)}
-                    </small>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="muted">No customer activity has been recorded.</p>
-            )
-          ) : (
-            <p className="muted">Customer timeline is currently unavailable.</p>
-          )}
-        </section>
-        <section className="customer-card customer-card-wide" aria-labelledby="duplicates-heading">
-          <h2 id="duplicates-heading">Possible duplicates</h2>
-          {customer.duplicateCandidates.length ? (
-            <ul className="detail-list">
-              {customer.duplicateCandidates.map((candidate) => (
-                <li key={candidate.id}>
-                  <a href={`/customers/${candidate.id}`}>{candidateName(candidate)}</a>
-                  <span>{candidate.companyName ?? 'Individual customer'}</span>
+                  <strong>
+                    <code>{identity.keyType}</code>
+                  </strong>
+                  <span>
+                    <bdi>{identity.keyValue}</bdi>
+                  </span>
                   <small>
-                    Shared {candidate.matchedChannels.join(', ')} contact point ·{' '}
-                    <a href={`/customers/${customer.id}/merge/${candidate.id}`}>Review merge</a>
+                    {identity.verified
+                      ? t('customerDetail.verified')
+                      : enumLabel(locale, 'identityState', identity.state)}
                   </small>
                 </li>
               ))}
             </ul>
           ) : (
-            <p className="muted">No contact-based duplicate candidates found.</p>
+            <p className="muted">{t('customerDetail.noIdentities')}</p>
+          )}
+        </section>
+        <section className="customer-card customer-card-wide" aria-labelledby="timeline-heading">
+          <h2 id="timeline-heading">{t('customerDetail.timeline')}</h2>
+          {timelineResult.kind === 'success' ? (
+            timelineResult.items.length ? (
+              <ul className="detail-list">
+                {timelineResult.items.map((item) => (
+                  <li key={`${item.kind}:${item.id}`}>
+                    <strong>
+                      <code>{item.action}</code>
+                    </strong>
+                    <span>{item.detail ?? t('customerDetail.recordedActivity')}</span>
+                    <small>
+                      {item.actorType
+                        ? enumLabel(locale, 'actorType', item.actorType)
+                        : t('customerDetail.historicalRecord')}{' '}
+                      · {formatTimestamp(locale, item.occurredAt)}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">{t('customerDetail.noActivity')}</p>
+            )
+          ) : (
+            <p className="muted">{t('customerDetail.timelineUnavailable')}</p>
+          )}
+        </section>
+        <section className="customer-card customer-card-wide" aria-labelledby="duplicates-heading">
+          <h2 id="duplicates-heading">{t('customerDetail.duplicates')}</h2>
+          {customer.duplicateCandidates.length ? (
+            <ul className="detail-list">
+              {customer.duplicateCandidates.map((candidate) => (
+                <li key={candidate.id}>
+                  <a href={`/customers/${candidate.id}`}>{candidateName(locale, candidate)}</a>
+                  <span>{candidate.companyName ?? t('customerDetail.individual')}</span>
+                  <small>
+                    {t('customerDetail.sharedContact', {
+                      channels: candidate.matchedChannels
+                        .map((channel) => enumLabel(locale, 'channel', channel))
+                        .join(', '),
+                    })}
+                    <a href={`/customers/${customer.id}/merge/${candidate.id}`}>
+                      {t('customerDetail.reviewMerge')}
+                    </a>
+                  </small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t('customerDetail.noDuplicates')}</p>
           )}
         </section>
       </div>
@@ -242,9 +273,9 @@ export default async function CustomerDetailPage({
 type CustomerLoadResult =
   | { kind: 'success'; data: CustomerDetail }
   | { kind: 'not_found' }
-  | { kind: 'error'; title: string; detail: string };
+  | { kind: 'error'; title: MessageKey; detail: string };
 
-async function loadCustomer(customerId: string): Promise<CustomerLoadResult> {
+async function loadCustomer(locale: Locale, customerId: string): Promise<CustomerLoadResult> {
   const cookieStore = await cookies();
   const token = cookieStore.get('platform_access_token')?.value;
   const tenantId = cookieStore.get('platform_tenant_id')?.value;
@@ -252,14 +283,14 @@ async function loadCustomer(customerId: string): Promise<CustomerLoadResult> {
   if (!token || !tenantId)
     return {
       kind: 'error',
-      title: 'Sign in to view this customer',
-      detail: 'Select an organization after signing in.',
+      title: 'customerDetail.signInTitle',
+      detail: translate(locale, 'customerDetail.signInDetail'),
     };
   if (!baseUrl)
     return {
       kind: 'error',
-      title: 'Customer workspace is not configured',
-      detail: 'Set API_INTERNAL_URL before loading tenant data.',
+      title: 'customerDetail.notConfiguredTitle',
+      detail: translate(locale, 'customerDetail.notConfiguredDetail'),
     };
   try {
     const response = await fetch(
@@ -272,15 +303,15 @@ async function loadCustomer(customerId: string): Promise<CustomerLoadResult> {
     if (!response.ok)
       return {
         kind: 'error',
-        title: 'Customer could not be loaded',
-        detail: `The API returned ${String(response.status)}.`,
+        title: 'customerDetail.loadFailedTitle',
+        detail: translate(locale, 'customerDetail.apiReturned', { status: response.status }),
       };
     return { kind: 'success', data: (await response.json()) as CustomerDetail };
   } catch {
     return {
       kind: 'error',
-      title: 'Customer could not be loaded',
-      detail: 'The customer API is currently unavailable.',
+      title: 'customerDetail.loadFailedTitle',
+      detail: translate(locale, 'customerDetail.apiUnavailable'),
     };
   }
 }
@@ -324,21 +355,28 @@ async function loadTimeline(
   }
 }
 
-function displayName(customer: CustomerDetail): string {
+function displayName(locale: Locale, customer: CustomerDetail): string {
   return (
     customer.displayName ??
-    ([customer.firstName, customer.lastName].filter(Boolean).join(' ') || 'Unnamed customer')
+    ([customer.firstName, customer.lastName].filter(Boolean).join(' ') ||
+      translate(locale, 'customers.unnamed'))
   );
 }
 
-function candidateName(customer: CustomerDetail['duplicateCandidates'][number]): string {
+function candidateName(
+  locale: Locale,
+  customer: CustomerDetail['duplicateCandidates'][number],
+): string {
   return (
     customer.displayName ??
-    ([customer.firstName, customer.lastName].filter(Boolean).join(' ') || 'Unnamed customer')
+    ([customer.firstName, customer.lastName].filter(Boolean).join(' ') ||
+      translate(locale, 'customers.unnamed'))
   );
 }
 
-function formatTimestamp(value: string): string {
+function formatTimestamp(locale: Locale, value: string): string {
   const parsed = new Date(value);
-  return Number.isNaN(parsed.valueOf()) ? 'Unknown time' : parsed.toLocaleString();
+  return Number.isNaN(parsed.valueOf())
+    ? translate(locale, 'customerDetail.unknownTime')
+    : formatDateTime(locale, parsed);
 }

@@ -1,4 +1,8 @@
 import type { Metadata } from 'next';
+import { enumLabel } from '../i18n/enums';
+import { formatDateTime } from '../i18n/locale';
+import { translatePlural, type MessageKey } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 import {
   EmptyState,
   MetricCard,
@@ -11,20 +15,35 @@ import {
 import {
   addCampaignSuppression,
   attributeCampaignConversion,
-  cancelCampaign,
   createCampaign,
   createCampaignAudience,
   dispatchCampaignBatch,
-  launchCampaign,
-  pauseCampaign,
-  requestCampaignApproval,
-  resumeCampaign,
   scheduleCampaign,
   syncCampaignReceipts,
 } from './actions';
+import { CampaignOperationButton } from './campaign-operation';
 import { platformRequest } from './platform-api';
 
-export const metadata: Metadata = { title: 'Campaigns | Platform' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('campaigns.title')} | ${t('shell.brand')}` };
+}
+
+/** Redirect notice codes from actions.ts -> catalog keys (never raw text). */
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  audience_created: 'campaigns.done.audienceCreated',
+  draft_created: 'campaigns.done.draftCreated',
+  suppressed: 'campaigns.done.suppressed',
+  scheduled: 'campaigns.done.scheduled',
+  batch_sent: 'campaigns.done.batchSent',
+  receipts_synced: 'campaigns.done.receiptsSynced',
+  attributed: 'campaigns.done.attributed',
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  failed: 'common.message.failed',
+  waiting_approval: 'common.message.waitingApproval',
+};
 export const dynamic = 'force-dynamic';
 
 interface CampaignsDashboard {
@@ -78,14 +97,16 @@ interface PageProps {
 const CHANNELS = ['WHATSAPP', 'EMAIL', 'MESSENGER', 'INSTAGRAM'] as const;
 
 export default async function CampaignsPage({ searchParams }: PageProps) {
+  const { locale, t } = await getTranslations();
   const { message } = await searchParams;
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const result = await platformRequest<CampaignsDashboard>('/v1/campaigns');
   if (result.kind !== 'success') {
     return (
       <PageShell>
         <EmptyState
-          title="Campaigns workspace is unavailable"
-          description={failureMessage(result)}
+          title={t('campaigns.unavailableTitle')}
+          description={failureMessage(result, t)}
         />
       </PageShell>
     );
@@ -101,78 +122,81 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
     <PageShell aria-labelledby="campaigns-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="CUSTOMER ENGAGEMENT"
-          title={<span id="campaigns-title">Campaigns</span>}
-          description="Consent-aware campaigns over canonical CRM audiences. Scheduling freezes an immutable recipient snapshot; launch, pause, resume and cancel are approval-gated; delivery goes through Messaging, never a parallel send backend."
+          eyebrow={t('campaigns.eyebrow')}
+          title={<span id="campaigns-title">{t('campaigns.title')}</span>}
+          description={t('campaigns.intro')}
           actions={
             <a className="ds-button ds-button--secondary" href="/customers">
-              Customer 360
+              {t('common.customer360')}
             </a>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
 
         <div className="ds-metric-grid">
-          <MetricCard label="Audiences" value={dashboard.audiences.length} />
-          <MetricCard label="Running campaigns" value={running.length} />
+          <MetricCard label={t('campaigns.metric.audiences')} value={dashboard.audiences.length} />
+          <MetricCard label={t('campaigns.metric.running')} value={running.length} />
           <MetricCard
-            label="Eligible recipients"
+            label={t('campaigns.metric.eligible')}
             value={eligible}
-            detail={`${String(suppressed)} suppressed or skipped at freeze`}
+            detail={t('campaigns.metric.suppressedDetail', { count: suppressed })}
           />
-          <MetricCard label="Attributed conversions" value={conversions} />
+          <MetricCard label={t('campaigns.metric.conversions')} value={conversions} />
         </div>
 
         <SurfaceCard>
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">AUDIENCES</p>
-                <h2>Create an audience</h2>
+                <p className="ds-eyebrow">{t('campaigns.audiencesEyebrow')}</p>
+                <h2>{t('campaigns.createAudienceHeading')}</h2>
               </div>
-              <StatusBadge tone="info">CRM-linked</StatusBadge>
+              <StatusBadge tone="info">{t('campaigns.crmLinked')}</StatusBadge>
             </div>
-            <p className="identity-muted">
-              Reference canonical CRM customers directly, a CRM segment, or both. Consent is not
-              decided here: it is evaluated and frozen when a campaign is scheduled.
-            </p>
+            <p className="identity-muted">{t('campaigns.audienceNote')}</p>
             <form action={createCampaignAudience} className="identity-form">
               <div className="identity-form-grid">
-                <Field id="campaign-audience-name" name="name" label="Audience name" required />
+                <Field
+                  id="campaign-audience-name"
+                  name="name"
+                  label={t('campaigns.audienceName')}
+                  required
+                />
                 <Field
                   id="campaign-audience-segment"
                   name="segmentId"
-                  label="CRM segment ID (optional)"
+                  label={t('campaigns.segmentIdOptional')}
                   placeholder="00000000-0000-0000-0000-000000000000"
                 />
               </div>
               <div className="identity-field">
                 <label htmlFor="campaign-audience-customers">
-                  CRM customer IDs (optional, comma or space separated)
+                  {t('campaigns.customerIdsOptional')}
                 </label>
                 <textarea id="campaign-audience-customers" name="customerIds" rows={3} />
               </div>
               <button className="ds-button ds-button--primary" type="submit">
-                Create audience
+                {t('campaigns.createAudience')}
               </button>
             </form>
             {dashboard.audiences.length ? (
-              <div className="identity-role-list" aria-label="Audiences">
+              <div className="identity-role-list" aria-label={t('campaigns.audiencesLabel')}>
                 {dashboard.audiences.map((audience) => (
                   <StatusBadge key={audience.id} tone="neutral">
-                    {audience.name} · {audience.memberCount} members
-                    {audience.segmentId ? ' · segment' : ''}
+                    {audience.name} ·{' '}
+                    {translatePlural(locale, 'campaigns.membersCount', audience.memberCount)}
+                    {audience.segmentId ? ` · ${t('campaigns.segmentSuffix')}` : ''}
                   </StatusBadge>
                 ))}
               </div>
             ) : (
               <EmptyState
-                title="No audiences yet"
-                description="Create an audience before drafting a campaign."
+                title={t('campaigns.noAudiencesTitle')}
+                description={t('campaigns.noAudiencesDescription')}
               />
             )}
           </Stack>
@@ -182,17 +206,22 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">NEW CAMPAIGN</p>
-                <h2>Draft a campaign</h2>
+                <p className="ds-eyebrow">{t('campaigns.newEyebrow')}</p>
+                <h2>{t('campaigns.draftHeading')}</h2>
               </div>
-              <StatusBadge tone="warning">Approval-gated launch</StatusBadge>
+              <StatusBadge tone="warning">{t('campaigns.needsApproval')}</StatusBadge>
             </div>
             {dashboard.audiences.length ? (
               <form action={createCampaign} className="identity-form">
                 <div className="identity-form-grid">
-                  <Field id="campaign-name" name="name" label="Campaign name" required />
+                  <Field
+                    id="campaign-name"
+                    name="name"
+                    label={t('campaigns.campaignName')}
+                    required
+                  />
                   <div className="identity-field">
-                    <label htmlFor="campaign-audience">Audience</label>
+                    <label htmlFor="campaign-audience">{t('campaigns.audience')}</label>
                     <select id="campaign-audience" name="audienceId" required>
                       {dashboard.audiences.map((audience) => (
                         <option key={audience.id} value={audience.id}>
@@ -202,11 +231,11 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
                     </select>
                   </div>
                   <div className="identity-field">
-                    <label htmlFor="campaign-channel">Channel</label>
+                    <label htmlFor="campaign-channel">{t('common.channel')}</label>
                     <select id="campaign-channel" name="channel" defaultValue="WHATSAPP">
                       {CHANNELS.map((channel) => (
                         <option key={channel} value={channel}>
-                          {channel}
+                          {enumLabel(locale, 'channel', channel)}
                         </option>
                       ))}
                     </select>
@@ -214,20 +243,20 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
                   <Field
                     id="campaign-template"
                     name="templateId"
-                    label="Message template ID (optional)"
+                    label={t('campaigns.templateIdOptional')}
                     placeholder="00000000-0000-0000-0000-000000000000"
                   />
                   <Field
                     id="campaign-timezone"
                     name="timezone"
-                    label="Timezone"
+                    label={t('campaigns.timezone')}
                     defaultValue="Africa/Cairo"
                     required
                   />
                   <Field
                     id="campaign-window-start"
                     name="sendWindowStart"
-                    label="Send window start"
+                    label={t('campaigns.sendWindowStart')}
                     type="time"
                     defaultValue="09:00"
                     required
@@ -235,7 +264,7 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
                   <Field
                     id="campaign-window-end"
                     name="sendWindowEnd"
-                    label="Send window end"
+                    label={t('campaigns.sendWindowEnd')}
                     type="time"
                     defaultValue="21:00"
                     required
@@ -243,51 +272,51 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
                   <NumberField
                     id="campaign-batch"
                     name="batchSize"
-                    label="Batch size"
+                    label={t('campaigns.batchSize')}
                     value={100}
                     min={1}
                   />
                   <NumberField
                     id="campaign-rate"
                     name="rateLimitPerMinute"
-                    label="Rate limit / minute"
+                    label={t('campaigns.rateLimit')}
                     value={60}
                     min={1}
                   />
                   <NumberField
                     id="campaign-attribution"
                     name="attributionWindowHours"
-                    label="Attribution window (hours)"
+                    label={t('campaigns.attributionWindow')}
                     value={168}
                     min={1}
                   />
                   <NumberField
                     id="campaign-cost"
                     name="costPerRecipientMinor"
-                    label="Cost per recipient (minor units)"
+                    label={t('campaigns.costPerRecipient')}
                     value={0}
                     min={0}
                   />
                   <Field
                     id="campaign-currency"
                     name="currencyCode"
-                    label="Currency"
+                    label={t('common.currency')}
                     defaultValue="EGP"
                     required
                   />
                 </div>
                 <div className="identity-field">
-                  <label htmlFor="campaign-body">Message</label>
+                  <label htmlFor="campaign-body">{t('campaigns.message')}</label>
                   <textarea id="campaign-body" name="messageBody" rows={4} required />
                 </div>
                 <button className="ds-button ds-button--primary" type="submit">
-                  Create draft
+                  {t('campaigns.createDraft')}
                 </button>
               </form>
             ) : (
               <EmptyState
-                title="No audience available"
-                description="Create an audience first, then draft the campaign."
+                title={t('campaigns.noAudienceTitle')}
+                description={t('campaigns.noAudienceDescription')}
               />
             )}
           </Stack>
@@ -297,17 +326,12 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">CAMPAIGNS</p>
-                <h2>Schedule, launch and monitor</h2>
+                <p className="ds-eyebrow">{t('campaigns.listEyebrow')}</p>
+                <h2>{t('campaigns.listHeading')}</h2>
               </div>
-              <StatusBadge tone="info">Tenant scoped</StatusBadge>
+              <StatusBadge tone="info">{t('campaigns.tenantScoped')}</StatusBadge>
             </div>
-            <p className="identity-muted">
-              Scheduling freezes recipients with their consent decision. Only explicit opt-ins with
-              a dispatchable Messaging conversation are eligible; everyone else is recorded as
-              suppressed or skipped. Launch, pause, resume and cancel need an approved approval ID
-              from a second operator.
-            </p>
+            <p className="identity-muted">{t('campaigns.listNote')}</p>
             {dashboard.campaigns.length ? (
               <div className="identity-member-grid">
                 {dashboard.campaigns.map((campaign) => (
@@ -316,33 +340,55 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
                       <div>
                         <h3>{campaign.name}</h3>
                         <p className="identity-muted">
-                          {campaign.channel} · {campaign.audienceName} · {campaign.timezone}{' '}
-                          {campaign.sendWindowStart.slice(0, 5)}–
-                          {campaign.sendWindowEnd.slice(0, 5)}
+                          {enumLabel(locale, 'channel', campaign.channel)} · {campaign.audienceName}{' '}
+                          · <bdi>{campaign.timezone}</bdi>{' '}
+                          <bdi>
+                            {campaign.sendWindowStart.slice(0, 5)}–
+                            {campaign.sendWindowEnd.slice(0, 5)}
+                          </bdi>
                         </p>
                       </div>
                       <StatusBadge tone={statusTone(campaign.status)}>
-                        {campaign.status}
+                        {enumLabel(locale, 'campaignStatus', campaign.status)}
                       </StatusBadge>
                     </div>
                     <div className="identity-role-list">
                       <StatusBadge tone="neutral">
-                        {campaign.eligibleRecipients}/{campaign.totalRecipients} eligible
+                        {t('campaigns.eligibleBadge', {
+                          eligible: campaign.eligibleRecipients,
+                          total: campaign.totalRecipients,
+                        })}
                       </StatusBadge>
                       <StatusBadge tone="warning">
-                        {campaign.suppressedRecipients} excluded
+                        {t('campaigns.excludedBadge', { count: campaign.suppressedRecipients })}
                       </StatusBadge>
-                      <StatusBadge tone="info">{campaign.queuedCount} queued</StatusBadge>
-                      <StatusBadge tone="success">{campaign.deliveredCount} delivered</StatusBadge>
-                      <StatusBadge tone="success">{campaign.readCount} read</StatusBadge>
-                      <StatusBadge tone="danger">{campaign.failedCount} failed</StatusBadge>
-                      <StatusBadge tone="neutral">{campaign.pendingCount} pending</StatusBadge>
-                      <StatusBadge tone="info">{campaign.conversions} conversions</StatusBadge>
+                      <StatusBadge tone="info">
+                        {t('campaigns.queuedBadge', { count: campaign.queuedCount })}
+                      </StatusBadge>
+                      <StatusBadge tone="success">
+                        {t('campaigns.deliveredBadge', { count: campaign.deliveredCount })}
+                      </StatusBadge>
+                      <StatusBadge tone="success">
+                        {t('campaigns.readBadge', { count: campaign.readCount })}
+                      </StatusBadge>
+                      <StatusBadge tone="danger">
+                        {t('campaigns.failedBadge', { count: campaign.failedCount })}
+                      </StatusBadge>
+                      <StatusBadge tone="neutral">
+                        {t('campaigns.pendingBadge', { count: campaign.pendingCount })}
+                      </StatusBadge>
+                      <StatusBadge tone="info">
+                        {t('campaigns.conversionsBadge', { count: campaign.conversions })}
+                      </StatusBadge>
                     </div>
                     {campaign.scheduledAt ? (
                       <p className="identity-muted">
-                        Scheduled {formatDate(campaign.scheduledAt)}
-                        {campaign.runStatus ? ` · run ${campaign.runStatus}` : ''}
+                        {t('campaigns.scheduledAt', {
+                          date: formatDateTime(locale, campaign.scheduledAt),
+                        })}
+                        {campaign.runStatus
+                          ? ` · ${t('campaigns.runStatus', { status: enumLabel(locale, 'runStatus', campaign.runStatus) })}`
+                          : ''}
                       </p>
                     ) : null}
 
@@ -355,91 +401,41 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
                         <Field
                           id={`campaign-schedule-${campaign.id}`}
                           name="scheduledAt"
-                          label="Launch time"
+                          label={t('campaigns.launchTime')}
                           type="datetime-local"
                           required
                         />
                         <button className="ds-button ds-button--primary" type="submit">
-                          Freeze audience &amp; schedule
+                          {t('campaigns.freezeSchedule')}
                         </button>
                       </form>
                     ) : null}
 
                     {['SCHEDULED', 'RUNNING', 'PAUSED'].includes(campaign.status) ? (
-                      <>
-                        <form
-                          action={requestCampaignApproval}
-                          className="identity-form identity-form--compact"
-                        >
-                          <input type="hidden" name="campaignId" value={campaign.id} />
-                          <div className="identity-field">
-                            <label htmlFor={`campaign-approval-operation-${campaign.id}`}>
-                              Request approval for
-                            </label>
-                            <select
-                              id={`campaign-approval-operation-${campaign.id}`}
-                              name="operation"
-                              defaultValue={
-                                campaign.status === 'SCHEDULED'
-                                  ? 'launch'
-                                  : campaign.status === 'PAUSED'
-                                    ? 'resume'
-                                    : 'pause'
-                              }
-                            >
-                              <option value="launch">Launch</option>
-                              <option value="pause">Pause</option>
-                              <option value="resume">Resume</option>
-                              <option value="cancel">Cancel</option>
-                            </select>
-                          </div>
-                          <button className="ds-button ds-button--secondary" type="submit">
-                            Request approval
-                          </button>
-                        </form>
-                        <div className="identity-form-grid">
-                          {campaign.status === 'SCHEDULED' ? (
+                      <div className="identity-form-grid">
+                        {campaign.status === 'SCHEDULED' ? (
+                          <CampaignOperationButton campaignId={campaign.id} operation="launch" />
+                        ) : null}
+                        {campaign.status === 'RUNNING' ? (
+                          <>
                             <OperationForm
                               campaignId={campaign.id}
-                              action={launchCampaign}
-                              label="Launch with approval ID"
+                              action={dispatchCampaignBatch}
+                              label={t('campaigns.sendNextBatch')}
                             />
-                          ) : null}
-                          {campaign.status === 'RUNNING' ? (
-                            <>
-                              <OperationForm
-                                campaignId={campaign.id}
-                                action={dispatchCampaignBatch}
-                                label="Dispatch next batch"
-                                approval={false}
-                              />
-                              <OperationForm
-                                campaignId={campaign.id}
-                                action={pauseCampaign}
-                                label="Pause with approval ID"
-                              />
-                            </>
-                          ) : null}
-                          {campaign.status === 'PAUSED' ? (
-                            <OperationForm
-                              campaignId={campaign.id}
-                              action={resumeCampaign}
-                              label="Resume with approval ID"
-                            />
-                          ) : null}
-                          <OperationForm
-                            campaignId={campaign.id}
-                            action={cancelCampaign}
-                            label="Cancel with approval ID"
-                          />
-                          <OperationForm
-                            campaignId={campaign.id}
-                            action={syncCampaignReceipts}
-                            label="Sync receipts"
-                            approval={false}
-                          />
-                        </div>
-                      </>
+                            <CampaignOperationButton campaignId={campaign.id} operation="pause" />
+                          </>
+                        ) : null}
+                        {campaign.status === 'PAUSED' ? (
+                          <CampaignOperationButton campaignId={campaign.id} operation="resume" />
+                        ) : null}
+                        <CampaignOperationButton campaignId={campaign.id} operation="cancel" />
+                        <OperationForm
+                          campaignId={campaign.id}
+                          action={syncCampaignReceipts}
+                          label={t('campaigns.refreshDelivery')}
+                        />
+                      </div>
                     ) : null}
 
                     {['RUNNING', 'PAUSED', 'COMPLETED'].includes(campaign.status) ? (
@@ -451,12 +447,12 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
                         <Field
                           id={`campaign-order-${campaign.id}`}
                           name="orderId"
-                          label="Commerce order ID to attribute"
+                          label={t('campaigns.orderIdToAttribute')}
                           placeholder="00000000-0000-0000-0000-000000000000"
                           required
                         />
                         <button className="ds-button ds-button--secondary" type="submit">
-                          Attribute conversion
+                          {t('campaigns.attributeConversion')}
                         </button>
                       </form>
                     ) : null}
@@ -465,8 +461,8 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
               </div>
             ) : (
               <EmptyState
-                title="No campaigns yet"
-                description="Draft a campaign above, then freeze its audience by scheduling it."
+                title={t('campaigns.noCampaignsTitle')}
+                description={t('campaigns.noCampaignsDescription')}
               />
             )}
           </Stack>
@@ -476,44 +472,46 @@ export default async function CampaignsPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">SUPPRESSION</p>
-                <h2>Suppress a customer</h2>
+                <p className="ds-eyebrow">{t('campaigns.suppressionEyebrow')}</p>
+                <h2>{t('campaigns.suppressHeading')}</h2>
               </div>
-              <StatusBadge tone="warning">Consent first</StatusBadge>
+              <StatusBadge tone="warning">{t('campaigns.consentFirst')}</StatusBadge>
             </div>
-            <p className="identity-muted">
-              Campaign suppression sits on top of canonical CRM communication preferences. A
-              suppressed customer is excluded at freeze and again at dispatch.
-            </p>
+            <p className="identity-muted">{t('campaigns.suppressionNote')}</p>
             <form action={addCampaignSuppression} className="identity-form identity-form--inline">
               <Field
                 id="campaign-suppression-customer"
                 name="customerId"
-                label="CRM customer ID"
+                label={t('campaigns.customerId')}
                 placeholder="00000000-0000-0000-0000-000000000000"
                 required
               />
               <div className="identity-field">
-                <label htmlFor="campaign-suppression-channel">Channel</label>
+                <label htmlFor="campaign-suppression-channel">{t('common.channel')}</label>
                 <select id="campaign-suppression-channel" name="channel" defaultValue="WHATSAPP">
                   {CHANNELS.map((channel) => (
                     <option key={channel} value={channel}>
-                      {channel}
+                      {enumLabel(locale, 'channel', channel)}
                     </option>
                   ))}
                 </select>
               </div>
-              <Field id="campaign-suppression-reason" name="reason" label="Reason" required />
+              <Field
+                id="campaign-suppression-reason"
+                name="reason"
+                label={t('common.reason')}
+                required
+              />
               <button className="ds-button ds-button--secondary" type="submit">
-                Suppress
+                {t('campaigns.suppress')}
               </button>
             </form>
             {dashboard.suppressions.length ? (
-              <div className="identity-role-list" aria-label="Active suppressions">
+              <div className="identity-role-list" aria-label={t('campaigns.suppressionsLabel')}>
                 {dashboard.suppressions.map((suppression) => (
                   <StatusBadge key={suppression.id} tone="warning">
-                    {suppression.customerName ?? suppression.customerId} · {suppression.channel} ·{' '}
-                    {suppression.reason}
+                    {suppression.customerName ?? <bdi>{suppression.customerId}</bdi>} ·{' '}
+                    {enumLabel(locale, 'channel', suppression.channel)} · {suppression.reason}
                   </StatusBadge>
                 ))}
               </div>
@@ -529,25 +527,14 @@ function OperationForm({
   campaignId,
   action,
   label,
-  approval = true,
 }: {
   campaignId: string;
   action: (formData: FormData) => Promise<void>;
   label: string;
-  approval?: boolean;
 }) {
   return (
     <form action={action} className="identity-form identity-form--compact">
       <input type="hidden" name="campaignId" value={campaignId} />
-      {approval ? (
-        <Field
-          id={`campaign-approval-${label}-${campaignId}`}
-          name="approvalId"
-          label="Approval ID"
-          placeholder="Approved by a second operator"
-          required
-        />
-      ) : null}
       <button className="ds-button ds-button--secondary" type="submit">
         {label}
       </button>
@@ -615,14 +602,8 @@ function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' 
   return 'neutral';
 }
 
-function failureMessage(result: { kind: string; detail?: string }): string {
-  if (result.kind === 'authentication_required') return 'Sign in and select an organization first.';
-  if (result.kind === 'configuration_error') return 'The server API is not configured.';
-  return result.detail ?? 'The Campaigns API could not load this workspace.';
-}
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short' }).format(
-    new Date(value),
-  );
+function failureMessage(result: { kind: string }, t: (key: MessageKey) => string): string {
+  if (result.kind === 'authentication_required') return t('common.message.signIn');
+  if (result.kind === 'configuration_error') return t('common.message.notConfigured');
+  return t('campaigns.unavailableDescription');
 }
