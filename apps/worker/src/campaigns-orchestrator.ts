@@ -1,3 +1,4 @@
+import { commandObserver } from './observability.js';
 import { CommandAuthorizer, OpaClient } from '@platform/authorization';
 import { CommandExecutor } from '@platform/command-execution';
 import { eventEnvelopeSchema } from '@platform/contracts';
@@ -6,11 +7,16 @@ import {
   campaignWorkflowReferenceSchema,
   type CampaignWorkflowReference,
 } from '@platform/campaigns';
-import { Client, Connection, WorkflowExecutionAlreadyStartedError } from '@temporalio/client';
+import { Client, Connection } from '@temporalio/client';
 import { NativeConnection, Worker } from '@temporalio/worker';
 import { AckPolicy, DeliverPolicy, StringCodec, type NatsConnection } from 'nats';
 import { fileURLToPath } from 'node:url';
 import { createCampaignActivities } from './campaigns-activities.js';
+import {
+  COORDINATION_MAX_DELIVER,
+  handleCoordinationFailure,
+  startOrSignalWorkflow,
+} from './coordination-support.js';
 
 const taskQueue = 'platform-campaigns-v1';
 const codec = StringCodec();
@@ -33,6 +39,8 @@ export async function startCampaignOrchestrator(options: {
         endpoint: new URL('/v1/data/platform/authorization/decision', options.opaUrl),
       }),
     ),
+    undefined,
+    { observer: commandObserver },
   );
   const activities = createCampaignActivities(options.database, commands);
   const worker = await Worker.create({
@@ -52,7 +60,7 @@ export async function startCampaignOrchestrator(options: {
       ack_policy: AckPolicy.Explicit,
       deliver_policy: DeliverPolicy.All,
       filter_subject: 'platform.campaigns.>',
-      max_deliver: 8,
+      max_deliver: COORDINATION_MAX_DELIVER,
       ack_wait: 30_000_000_000,
     });
   }
@@ -78,44 +86,18 @@ export async function startCampaignOrchestrator(options: {
         }
         const reference = await committedReference(options.database, event);
         await activities.campaignSnapshot(reference);
-        if (event.type === 'campaigns.campaign.scheduled') {
-          try {
-            await client.workflow.start('campaignScheduleWorkflow', {
-              taskQueue,
-              workflowId: reference.workflowId,
-              args: [reference],
-              workflowIdReusePolicy: 'REJECT_DUPLICATE',
-            });
-          } catch (error) {
-            if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
-          }
-        } else {
-          // signalWithStart covers a lifecycle event arriving before schedule delivery.
-          try {
-            await client.workflow.signalWithStart('campaignScheduleWorkflow', {
-              taskQueue,
-              workflowId: reference.workflowId,
-              args: [reference],
-              signal: 'refreshCampaign',
-              signalArgs: [],
-              workflowIdReusePolicy: 'REJECT_DUPLICATE',
-            });
-          } catch (error) {
-            // Duplicate lifecycle delivery must not restart a terminal history.
-            if (!(error instanceof WorkflowExecutionAlreadyStartedError)) throw error;
-          }
-        }
+        await startOrSignalWorkflow({
+          client,
+          workflowType: 'campaignScheduleWorkflow',
+          taskQueue,
+          workflowId: reference.workflowId,
+          reference,
+          mode: event.type === 'campaigns.campaign.scheduled' ? 'start' : 'signal',
+          signalName: 'refreshCampaign',
+        });
         message.ack();
-      } catch {
-        console.error(
-          JSON.stringify({
-            level: 'error',
-            event: 'campaign_event_coordination_failed',
-            streamSequence: message.info.streamSequence,
-            attempt: message.info.deliveryCount,
-          }),
-        );
-        message.nak(5_000);
+      } catch (error) {
+        handleCoordinationFailure('campaign', message, error);
       }
     }
   })();

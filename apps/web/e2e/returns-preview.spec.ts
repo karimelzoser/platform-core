@@ -95,12 +95,12 @@ async function assertResponsiveAndRtl(page: Page, testInfo: TestInfo) {
   await expect(page.getByRole('heading', { name: 'Return request' })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
-  await page.getByRole('button', { name: 'العربية · RTL' }).click();
+  await page.getByRole('button', { name: 'العربية' }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
   const screenshot = testInfo.outputPath('returns-mobile-rtl.png');
   await page.screenshot({ path: screenshot, fullPage: true });
   await testInfo.attach('returns-mobile-rtl', { path: screenshot, contentType: 'image/png' });
-  await page.getByRole('button', { name: 'English · LTR' }).click();
+  await page.getByRole('button', { name: 'English' }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
 }

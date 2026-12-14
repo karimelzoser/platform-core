@@ -3,8 +3,15 @@
 import { randomUUID } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import { getLocale } from '../i18n/server';
+import { translate, type MessageKey } from '../i18n/messages';
 
 const refreshPath = revalidatePath as (path: string) => void;
+
+// User-visible errors follow the request locale (cookie/profile/browser).
+async function tr(key: MessageKey): Promise<string> {
+  return translate(await getLocale(), key);
+}
 
 export interface TicketActionState {
   error?: string;
@@ -17,7 +24,7 @@ export async function createTicket(
 ): Promise<TicketActionState> {
   const title = requiredText(formData, 'title');
   const priority = requiredText(formData, 'priority');
-  if (!title || !priority) return { error: 'A ticket title and priority are required.' };
+  if (!title || !priority) return { error: await tr('tickets.error.titlePriorityRequired') };
   const customerId = optionalText(formData, 'customerId');
   const conversationId = optionalText(formData, 'conversationId');
   return sendTicketCollectionCommand({
@@ -46,14 +53,13 @@ export async function requestSlaPolicy(
     resolutionMinutes === undefined ||
     (escalationValue !== undefined && escalationMinutes === undefined)
   )
-    return { error: 'Provide a name, priority, and valid whole-minute SLA clocks.' };
+    return { error: await tr('tickets.error.policyFields') };
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId)
-    return { error: 'Sign in and select an organization before requesting an SLA policy.' };
-  if (!baseUrl) return { error: 'Ticket workspace configuration is incomplete.' };
+  if (!token || !tenantId) return { error: await tr('tickets.error.signInPolicy') };
+  if (!baseUrl) return { error: await tr('tickets.error.notConfigured') };
   try {
     const response = await fetch(new URL('/v1/approvals/ticket-sla-policy-request', baseUrl), {
       method: 'POST',
@@ -71,10 +77,10 @@ export async function requestSlaPolicy(
       }),
     });
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session no longer has permission to request this SLA policy.' };
-    if (!response.ok) return { error: 'The SLA policy approval request could not be recorded.' };
+      return { error: await tr('tickets.error.noPermissionPolicy') };
+    if (!response.ok) return { error: await tr('tickets.error.policyRequestFailed') };
   } catch {
-    return { error: 'The approval API is unavailable.' };
+    return { error: await tr('tickets.error.approvalUnavailable') };
   }
   return { completed: true };
 }
@@ -84,14 +90,13 @@ export async function requestSlaPolicyArchive(
   formData: FormData,
 ): Promise<TicketActionState> {
   const slaPolicyId = requiredText(formData, 'slaPolicyId');
-  if (!slaPolicyId) return { error: 'The SLA policy could not be identified.' };
+  if (!slaPolicyId) return { error: await tr('tickets.error.policyUnknown') };
   const store = await cookies();
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId)
-    return { error: 'Sign in and select an organization before archiving an SLA policy.' };
-  if (!baseUrl) return { error: 'Ticket workspace configuration is incomplete.' };
+  if (!token || !tenantId) return { error: await tr('tickets.error.signInPolicy') };
+  if (!baseUrl) return { error: await tr('tickets.error.notConfigured') };
   try {
     const response = await fetch(
       new URL('/v1/approvals/ticket-sla-policy-archive-request', baseUrl),
@@ -106,10 +111,10 @@ export async function requestSlaPolicyArchive(
       },
     );
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session no longer has permission to archive this SLA policy.' };
-    if (!response.ok) return { error: 'The SLA policy archive request could not be recorded.' };
+      return { error: await tr('tickets.error.noPermissionPolicy') };
+    if (!response.ok) return { error: await tr('tickets.error.archiveRequestFailed') };
   } catch {
-    return { error: 'The approval API is unavailable.' };
+    return { error: await tr('tickets.error.approvalUnavailable') };
   }
   return { completed: true };
 }
@@ -121,7 +126,7 @@ export async function updateTicket(
   const ticketId = requiredText(formData, 'ticketId');
   const title = requiredText(formData, 'title');
   const priority = requiredText(formData, 'priority');
-  if (!ticketId || !title || !priority) return { error: 'Ticket details are required.' };
+  if (!ticketId || !title || !priority) return { error: await tr('tickets.error.detailsRequired') };
   return sendTicketCommand(ticketId, '', 'PATCH', { title, priority });
 }
 
@@ -130,7 +135,7 @@ export async function assignTicket(
   formData: FormData,
 ): Promise<TicketActionState> {
   const ticketId = requiredText(formData, 'ticketId');
-  if (!ticketId) return { error: 'The ticket could not be identified.' };
+  if (!ticketId) return { error: await tr('tickets.error.ticketUnknown') };
   const assigneeId = optionalText(formData, 'assigneeId');
   return sendTicketCommand(ticketId, '/assignment', 'POST', { assigneeId: assigneeId || null });
 }
@@ -142,7 +147,7 @@ export async function setTicketResolution(
   const ticketId = requiredText(formData, 'ticketId');
   const status = requiredText(formData, 'status');
   if (!ticketId || (status !== 'OPEN' && status !== 'RESOLVED'))
-    return { error: 'A valid ticket state is required.' };
+    return { error: await tr('tickets.error.stateRequired') };
   return sendTicketCommand(ticketId, '/resolution', 'POST', { status });
 }
 
@@ -153,7 +158,7 @@ export async function setTicketSlaStatus(
   const ticketId = requiredText(formData, 'ticketId');
   const status = requiredText(formData, 'status');
   if (!ticketId || (status !== 'OPEN' && status !== 'PENDING'))
-    return { error: 'A valid SLA clock state is required.' };
+    return { error: await tr('tickets.error.clockStateRequired') };
   return sendTicketCommand(ticketId, '/sla-status', 'POST', { status });
 }
 
@@ -165,7 +170,7 @@ export async function addTicketComment(
   const body = requiredText(formData, 'body');
   const visibility = requiredText(formData, 'visibility');
   if (!ticketId || !body || (visibility !== 'INTERNAL' && visibility !== 'CUSTOMER_VISIBLE'))
-    return { error: 'A comment and visibility are required.' };
+    return { error: await tr('tickets.error.commentRequired') };
   return sendTicketCommand(ticketId, '/comments', 'POST', { body, visibility });
 }
 
@@ -179,9 +184,8 @@ async function sendTicketCommand(
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId)
-    return { error: 'Sign in and select an organization before updating tickets.' };
-  if (!baseUrl) return { error: 'Ticket workspace configuration is incomplete.' };
+  if (!token || !tenantId) return { error: await tr('tickets.error.signInPolicy') };
+  if (!baseUrl) return { error: await tr('tickets.error.notConfigured') };
   try {
     const response = await fetch(
       new URL(`/v1/tickets/${encodeURIComponent(ticketId)}${suffix}`, baseUrl),
@@ -197,12 +201,11 @@ async function sendTicketCommand(
       },
     );
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session no longer has permission to update this ticket.' };
-    if (response.status === 409)
-      return { error: 'This update conflicts with an existing request. Refresh and try again.' };
-    if (!response.ok) return { error: 'The ticket update could not be recorded.' };
+      return { error: await tr('tickets.error.noPermissionUpdate') };
+    if (response.status === 409) return { error: await tr('tickets.error.conflict') };
+    if (!response.ok) return { error: await tr('tickets.error.updateFailed') };
   } catch {
-    return { error: 'The ticket API is unavailable.' };
+    return { error: await tr('tickets.error.unavailable') };
   }
   refreshPath('/tickets');
   refreshPath(`/tickets/${ticketId}`);
@@ -216,9 +219,8 @@ async function sendTicketCollectionCommand(
   const token = store.get('platform_access_token')?.value;
   const tenantId = store.get('platform_tenant_id')?.value;
   const baseUrl = process.env.API_INTERNAL_URL;
-  if (!token || !tenantId)
-    return { error: 'Sign in and select an organization before creating tickets.' };
-  if (!baseUrl) return { error: 'Ticket workspace configuration is incomplete.' };
+  if (!token || !tenantId) return { error: await tr('tickets.error.signInPolicy') };
+  if (!baseUrl) return { error: await tr('tickets.error.notConfigured') };
   try {
     const response = await fetch(new URL('/v1/tickets', baseUrl), {
       method: 'POST',
@@ -231,10 +233,10 @@ async function sendTicketCollectionCommand(
       body: JSON.stringify(body),
     });
     if (response.status === 401 || response.status === 403)
-      return { error: 'Your session no longer has permission to create tickets.' };
-    if (!response.ok) return { error: 'The ticket could not be created.' };
+      return { error: await tr('tickets.error.noPermissionCreate') };
+    if (!response.ok) return { error: await tr('tickets.error.createFailed') };
   } catch {
-    return { error: 'The ticket API is unavailable.' };
+    return { error: await tr('tickets.error.unavailable') };
   }
   refreshPath('/tickets');
   return { completed: true };

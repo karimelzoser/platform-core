@@ -8,6 +8,7 @@ import {
   StatusBadge,
   SurfaceCard,
 } from '../ui-primitives';
+import { ApprovalActionForm } from '../approval-action-form';
 import { identityRequest } from '../identity-api';
 import {
   deleteRole,
@@ -17,8 +18,27 @@ import {
   setMemberRoles,
   setMemberStatus,
 } from './actions';
+import { enumLabel } from '../i18n/enums';
+import { formatDate, formatNumber } from '../i18n/locale';
+import { translatePlural, type MessageKey, type MessageParams } from '../i18n/messages';
+import { getTranslations } from '../i18n/server';
 
-export const metadata: Metadata = { title: 'Team & Roles | Platform' };
+type T = (key: MessageKey, params?: MessageParams) => string;
+
+/** Redirect notice codes from actions.ts -> catalog keys (never raw text). */
+const MESSAGE_KEYS: Record<string, MessageKey> = {
+  revoked: 'team.message.revoked',
+  invalid: 'common.message.invalid',
+  sign_in: 'common.message.signIn',
+  not_configured: 'common.message.notConfigured',
+  waiting_approval: 'common.message.waitingApproval',
+  failed: 'common.message.failed',
+};
+
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getTranslations();
+  return { title: `${t('team.title')} | ${t('shell.brand')}` };
+}
 
 interface MemberList {
   items: readonly {
@@ -71,7 +91,9 @@ interface PageProps {
 }
 
 export default async function TeamPage({ searchParams }: PageProps) {
+  const { locale, t } = await getTranslations();
   const { message } = await searchParams;
+  const noticeKey = message ? MESSAGE_KEYS[message] : undefined;
   const [members, roles, invitations, session] = await Promise.all([
     identityRequest<MemberList>('/v1/identity/members'),
     identityRequest<RoleList>('/v1/identity/roles'),
@@ -84,11 +106,11 @@ export default async function TeamPage({ searchParams }: PageProps) {
     return (
       <PageShell>
         <EmptyState
-          title="Team workspace is unavailable"
-          description={failure}
+          title={t('team.unavailableTitle')}
+          description={t(failure)}
           action={
             <a className="ds-button ds-button--secondary" href="/organizations">
-              Organizations
+              {t('organizations.title')}
             </a>
           }
         />
@@ -113,40 +135,45 @@ export default async function TeamPage({ searchParams }: PageProps) {
     <PageShell aria-labelledby="team-title">
       <Stack gap="spacious">
         <PageHeader
-          eyebrow="IDENTITY & ACCESS"
-          title={<span id="team-title">Team & roles</span>}
-          description="Manage tenant memberships, invitations, and reusable role definitions through the same RBAC and approval boundary used by platform commands."
+          eyebrow={t('team.eyebrow')}
+          title={<span id="team-title">{t('team.title')}</span>}
+          description={t('team.description')}
           actions={
             <>
               <a className="ds-button ds-button--secondary" href="/organizations">
-                Switch organization
+                {t('shell.switchOrganization')}
               </a>
               <a className="ds-button ds-button--secondary" href="/approvals">
-                Approvals
+                {t('shell.nav.approvals')}
               </a>
               <a className="ds-button ds-button--primary" href="/settings">
-                Settings
+                {t('shell.nav.settings')}
               </a>
             </>
           }
         />
-        {message ? (
+        {noticeKey ? (
           <div className="identity-notice" role="status">
-            {message}
+            {t(noticeKey)}
           </div>
         ) : null}
         <div className="ds-metric-grid">
-          <MetricCard label="Active members" value={activeMembers} />
-          <MetricCard label="Pending invitations" value={pendingInvitations} />
-          <MetricCard label="Custom roles" value={customRoles} />
           <MetricCard
-            label="MFA policy"
-            value={session.data.mfaPolicy}
-            detail={
-              session.data.mfaSatisfied
-                ? 'Current session has MFA assurance'
-                : 'Current session has no MFA assurance'
-            }
+            label={t('team.metricActiveMembers')}
+            value={formatNumber(locale, activeMembers)}
+          />
+          <MetricCard
+            label={t('team.metricPendingInvitations')}
+            value={formatNumber(locale, pendingInvitations)}
+          />
+          <MetricCard
+            label={t('team.metricCustomRoles')}
+            value={formatNumber(locale, customRoles)}
+          />
+          <MetricCard
+            label={t('team.metricMfaPolicy')}
+            value={enumLabel(locale, 'mfaPolicy', session.data.mfaPolicy)}
+            detail={t(session.data.mfaSatisfied ? 'team.mfaSatisfied' : 'team.mfaNotSatisfied')}
           />
         </div>
 
@@ -154,75 +181,72 @@ export default async function TeamPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">INVITATIONS</p>
-                <h2>Invite a teammate</h2>
+                <p className="ds-eyebrow">{t('team.invitationsEyebrow')}</p>
+                <h2>{t('team.inviteTitle')}</h2>
               </div>
-              <StatusBadge tone="warning">Approval-sensitive</StatusBadge>
+              <StatusBadge tone="warning">{t('team.approvalSensitive')}</StatusBadge>
             </div>
-            <p className="identity-muted">
-              Invitations are bound to the recipient&apos;s verified Keycloak email. High-risk
-              invitations require approved action evidence.
-            </p>
-            <form action={inviteMember} className="identity-form identity-form--inline">
+            <p className="identity-muted">{t('team.inviteHelp')}</p>
+            <ApprovalActionForm
+              action={inviteMember}
+              approvalAction="identity.organization.invitation.create"
+              resourceId="invitation"
+              className="identity-form identity-form--inline"
+              submitLabel={t('team.createInvitation')}
+              finishLabel={t('team.createInvitationNow')}
+            >
               <div className="identity-field">
-                <label htmlFor="invite-email">Email</label>
+                <label htmlFor="invite-email">{t('common.email')}</label>
                 <input id="invite-email" name="email" type="email" required autoComplete="email" />
               </div>
               <div className="identity-field">
-                <label htmlFor="invite-role">Role</label>
+                <label htmlFor="invite-role">{t('team.role')}</label>
                 <select id="invite-role" name="roleId" required defaultValue="">
                   <option value="" disabled>
-                    Select role
+                    {t('team.selectRole')}
                   </option>
                   {roles.data.items.map((role) => (
                     <option key={role.id} value={role.id}>
                       {role.name}
-                      {role.system ? ' · system' : ''}
+                      {role.system ? t('team.systemSuffix') : ''}
                     </option>
                   ))}
                 </select>
               </div>
-              <div className="identity-field">
-                <label htmlFor="invite-approval">Approval ID</label>
-                <input
-                  id="invite-approval"
-                  name="approvalId"
-                  placeholder="Required when policy asks for approval"
-                />
-              </div>
-              <button className="ds-button ds-button--primary" type="submit">
-                Create invitation
-              </button>
-            </form>
+            </ApprovalActionForm>
             {invitations.data.items.length ? (
               <div className="identity-table-wrap">
                 <table className="identity-table">
                   <thead>
                     <tr>
-                      <th>Email</th>
-                      <th>Roles</th>
-                      <th>Status</th>
-                      <th>Expires</th>
-                      <th>Action</th>
+                      <th>{t('common.email')}</th>
+                      <th>{t('common.roles')}</th>
+                      <th>{t('common.status')}</th>
+                      <th>{t('common.expires')}</th>
+                      <th>{t('common.action')}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {invitations.data.items.map((invite) => (
                       <tr key={invite.id}>
-                        <td data-label="Email">{invite.email}</td>
-                        <td data-label="Roles">{invite.roleCodes.join(', ') || '—'}</td>
-                        <td data-label="Status">
+                        <td data-label={t('common.email')}>
+                          <bdi>{invite.email}</bdi>
+                        </td>
+                        <td data-label={t('common.roles')}>{invite.roleCodes.join(', ') || '—'}</td>
+                        <td data-label={t('common.status')}>
                           <StatusBadge tone={statusTone(invite.status)}>
-                            {invite.status}
+                            {enumLabel(locale, 'invitationStatus', invite.status)}
                           </StatusBadge>
                         </td>
-                        <td data-label="Expires">{formatDate(invite.expiresAt)}</td>
-                        <td data-label="Action">
+                        <td data-label={t('common.expires')}>
+                          {formatDate(locale, invite.expiresAt)}
+                        </td>
+                        <td data-label={t('common.action')}>
                           {invite.status === 'PENDING' ? (
                             <form action={revokeInvitation}>
                               <input type="hidden" name="invitationId" value={invite.id} />
                               <button className="ds-button ds-button--secondary" type="submit">
-                                Revoke
+                                {t('team.revoke')}
                               </button>
                             </form>
                           ) : (
@@ -236,8 +260,8 @@ export default async function TeamPage({ searchParams }: PageProps) {
               </div>
             ) : (
               <EmptyState
-                title="No invitations yet"
-                description="Create the first invitation when another teammate needs access."
+                title={t('team.noInvitationsTitle')}
+                description={t('team.noInvitationsDescription')}
               />
             )}
           </Stack>
@@ -247,20 +271,26 @@ export default async function TeamPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">MEMBERS</p>
-                <h2>Membership lifecycle</h2>
+                <p className="ds-eyebrow">{t('team.membersEyebrow')}</p>
+                <h2>{t('team.membersTitle')}</h2>
               </div>
-              <StatusBadge tone="info">Last-owner protected</StatusBadge>
+              <StatusBadge tone="info">{t('team.lastOwnerProtected')}</StatusBadge>
             </div>
             <div className="identity-member-grid">
               {members.data.items.map((member) => (
                 <article className="identity-member-card" key={member.membershipId}>
                   <div className="identity-card-heading">
                     <div>
-                      <h3>{memberName(member)}</h3>
-                      <p className="identity-muted">{member.email ?? 'No email'}</p>
+                      <h3>
+                        <bdi>{memberName(member, t)}</bdi>
+                      </h3>
+                      <p className="identity-muted">
+                        {member.email ? <bdi>{member.email}</bdi> : t('team.noEmail')}
+                      </p>
                     </div>
-                    <StatusBadge tone={statusTone(member.status)}>{member.status}</StatusBadge>
+                    <StatusBadge tone={statusTone(member.status)}>
+                      {enumLabel(locale, 'memberStatus', member.status)}
+                    </StatusBadge>
                   </div>
                   <div className="identity-role-list">
                     {member.roleCodes.map((role) => (
@@ -269,10 +299,20 @@ export default async function TeamPage({ searchParams }: PageProps) {
                       </StatusBadge>
                     ))}
                   </div>
-                  <form action={setMemberRoles} className="identity-form identity-form--compact">
+                  <ApprovalActionForm
+                    action={setMemberRoles}
+                    approvalAction="identity.organization.member.roles.update"
+                    resourceId={member.membershipId}
+                    className="identity-form identity-form--compact"
+                    submitLabel={t('team.updateRoles')}
+                    finishLabel={t('team.updateRolesNow')}
+                    submitClassName="ds-button ds-button--secondary"
+                  >
                     <input type="hidden" name="membershipId" value={member.membershipId} />
                     <div className="identity-field">
-                      <label htmlFor={`roles-${member.membershipId}`}>Assigned roles</label>
+                      <label htmlFor={`roles-${member.membershipId}`}>
+                        {t('team.assignedRoles')}
+                      </label>
                       <select
                         id={`roles-${member.membershipId}`}
                         name="roleIds"
@@ -286,43 +326,41 @@ export default async function TeamPage({ searchParams }: PageProps) {
                         ))}
                       </select>
                     </div>
-                    <div className="identity-field">
-                      <label htmlFor={`role-approval-${member.membershipId}`}>Approval ID</label>
-                      <input id={`role-approval-${member.membershipId}`} name="approvalId" />
-                    </div>
-                    <button className="ds-button ds-button--secondary" type="submit">
-                      Update roles
-                    </button>
-                  </form>
+                  </ApprovalActionForm>
                   {member.membershipId !== session.data.membershipId ? (
-                    <form action={setMemberStatus} className="identity-form identity-form--compact">
+                    <ApprovalActionForm
+                      action={setMemberStatus}
+                      approvalAction="identity.organization.member.status.update"
+                      resourceId={member.membershipId}
+                      className="identity-form identity-form--compact"
+                      submitLabel={t('team.updateStatus')}
+                      finishLabel={t('team.updateStatusNow')}
+                      submitClassName="ds-button ds-button--secondary"
+                    >
                       <input type="hidden" name="membershipId" value={member.membershipId} />
                       <div className="identity-field">
-                        <label htmlFor={`status-${member.membershipId}`}>Status</label>
+                        <label htmlFor={`status-${member.membershipId}`}>
+                          {t('common.status')}
+                        </label>
                         <select
                           id={`status-${member.membershipId}`}
                           name="status"
                           defaultValue={member.status === 'REMOVED' ? 'ACTIVE' : member.status}
                         >
-                          <option value="ACTIVE">Active</option>
-                          <option value="SUSPENDED">Suspended</option>
-                          <option value="REMOVED">Removed</option>
+                          <option value="ACTIVE">
+                            {enumLabel(locale, 'memberStatus', 'ACTIVE')}
+                          </option>
+                          <option value="SUSPENDED">
+                            {enumLabel(locale, 'memberStatus', 'SUSPENDED')}
+                          </option>
+                          <option value="REMOVED">
+                            {enumLabel(locale, 'memberStatus', 'REMOVED')}
+                          </option>
                         </select>
                       </div>
-                      <div className="identity-field">
-                        <label htmlFor={`status-approval-${member.membershipId}`}>
-                          Approval ID
-                        </label>
-                        <input id={`status-approval-${member.membershipId}`} name="approvalId" />
-                      </div>
-                      <button className="ds-button ds-button--secondary" type="submit">
-                        Update status
-                      </button>
-                    </form>
+                    </ApprovalActionForm>
                   ) : (
-                    <p className="identity-muted">
-                      Current membership · self-suspension/removal is blocked.
-                    </p>
+                    <p className="identity-muted">{t('team.currentMembership')}</p>
                   )}
                 </article>
               ))}
@@ -334,15 +372,12 @@ export default async function TeamPage({ searchParams }: PageProps) {
           <Stack>
             <div className="identity-section-heading">
               <div>
-                <p className="ds-eyebrow">ROLES</p>
-                <h2>Role editor</h2>
+                <p className="ds-eyebrow">{t('team.rolesEyebrow')}</p>
+                <h2>{t('team.roleEditorTitle')}</h2>
               </div>
-              <StatusBadge tone="warning">Approval-sensitive</StatusBadge>
+              <StatusBadge tone="warning">{t('team.approvalSensitive')}</StatusBadge>
             </div>
-            <p className="identity-muted">
-              System roles are visible but immutable. Custom roles may use only registered platform
-              permissions.
-            </p>
+            <p className="identity-muted">{t('team.rolesHelp')}</p>
             <div className="identity-role-editor-grid">
               {roles.data.items.map((role) =>
                 role.system ? (
@@ -352,19 +387,21 @@ export default async function TeamPage({ searchParams }: PageProps) {
                         <h3>{role.name}</h3>
                         <p className="identity-muted">{role.code}</p>
                       </div>
-                      <StatusBadge tone="info">System</StatusBadge>
+                      <StatusBadge tone="info">{t('team.system')}</StatusBadge>
                     </div>
-                    <p>{role.description ?? 'Built-in platform role.'}</p>
+                    <p>{role.description ?? t('team.builtInRole')}</p>
                     <details>
-                      <summary>{role.permissionCodes.length} permissions</summary>
+                      <summary>
+                        {translatePlural(locale, 'team.permissions', role.permissionCodes.length)}
+                      </summary>
                       <code className="identity-code-list">{role.permissionCodes.join('\n')}</code>
                     </details>
                   </article>
                 ) : (
-                  <RoleEditor role={role} key={role.id} />
+                  <RoleEditor role={role} key={role.id} t={t} />
                 ),
               )}
-              <RoleEditor />
+              <RoleEditor t={t} />
             </div>
           </Stack>
         </SurfaceCard>
@@ -373,18 +410,27 @@ export default async function TeamPage({ searchParams }: PageProps) {
   );
 }
 
-function RoleEditor({ role }: { role?: RoleList['items'][number] }) {
+function RoleEditor({ role, t }: { role?: RoleList['items'][number]; t: T }) {
   return (
     <article className="identity-role-card">
-      <form action={saveRole} className="identity-form identity-form--compact">
+      <ApprovalActionForm
+        action={saveRole}
+        approvalAction={
+          role ? 'identity.organization.role.update' : 'identity.organization.role.create'
+        }
+        resourceId={role?.id ?? 'new-role'}
+        className="identity-form identity-form--compact"
+        submitLabel={role ? t('team.saveRole') : t('team.createRole')}
+        finishLabel={role ? t('team.saveRoleNow') : t('team.createRoleNow')}
+      >
         {role ? <input type="hidden" name="roleId" value={role.id} /> : null}
         <div className="identity-card-heading">
-          <h3>{role ? `Edit ${role.name}` : 'New custom role'}</h3>
-          {role ? <StatusBadge>Custom</StatusBadge> : null}
+          <h3>{role ? t('team.editRole', { name: role.name }) : t('team.newCustomRole')}</h3>
+          {role ? <StatusBadge>{t('team.custom')}</StatusBadge> : null}
         </div>
         <div className="identity-field">
           <label>
-            Code
+            {t('team.code')}
             <input
               name="code"
               required
@@ -395,67 +441,62 @@ function RoleEditor({ role }: { role?: RoleList['items'][number] }) {
         </div>
         <div className="identity-field">
           <label>
-            Name
+            {t('team.name')}
             <input name="name" required defaultValue={role?.name ?? ''} />
           </label>
         </div>
         <div className="identity-field">
           <label>
-            Description
+            {t('common.description')}
             <textarea name="description" defaultValue={role?.description ?? ''} rows={2} />
           </label>
         </div>
         <div className="identity-field">
           <label>
-            Permission codes
+            {t('team.permissionCodes')}
             <textarea
               name="permissionCodes"
               defaultValue={role?.permissionCodes.join('\n') ?? ''}
               rows={7}
-              placeholder="customers.read&#10;tickets.read"
+              placeholder={t('team.permissionCodesPlaceholder')}
             />
           </label>
         </div>
-        <div className="identity-field">
-          <label>
-            Approval ID
-            <input name="approvalId" />
-          </label>
-        </div>
-        <button className="ds-button ds-button--primary" type="submit">
-          {role ? 'Save role' : 'Create role'}
-        </button>
-      </form>
+      </ApprovalActionForm>
       {role ? (
-        <form action={deleteRole} className="identity-delete-form">
+        <ApprovalActionForm
+          action={deleteRole}
+          approvalAction="identity.organization.role.delete"
+          resourceId={role.id}
+          className="identity-delete-form"
+          submitLabel={t('team.deleteRole')}
+          finishLabel={t('team.deleteRoleNow')}
+          submitClassName="ds-button ds-button--danger"
+        >
           <input type="hidden" name="roleId" value={role.id} />
-          <label>
-            Approval ID
-            <input name="approvalId" />
-          </label>
-          <button className="ds-button ds-button--danger" type="submit">
-            Delete custom role
-          </button>
-        </form>
+        </ApprovalActionForm>
       ) : null}
     </article>
   );
 }
 
-function firstFailure(...results: Array<{ kind: string; detail?: string }>): string | undefined {
+/* Raw API detail is never echoed; role names/descriptions are API data
+ * shown as returned (see docs/UX_I18N.md). */
+function firstFailure(
+  ...results: Array<{ kind: string; detail?: string }>
+): MessageKey | undefined {
   const result = results.find((item) => item.kind !== 'success');
   if (!result) return undefined;
-  if (result.kind === 'authentication_required')
-    return 'Sign in and select an active organization.';
-  if (result.kind === 'configuration_error') return 'The server identity API is not configured.';
-  return result.detail ?? 'The identity API could not load this workspace.';
+  if (result.kind === 'authentication_required') return 'common.message.signIn';
+  if (result.kind === 'configuration_error') return 'common.message.notConfigured';
+  return 'common.message.failed';
 }
 
-function memberName(member: MemberList['items'][number]): string {
+function memberName(member: MemberList['items'][number], t: T): string {
   return (
     [member.firstName, member.lastName].filter(Boolean).join(' ') ||
     member.email ||
-    'Unnamed member'
+    t('team.unnamedMember')
   );
 }
 
@@ -465,9 +506,4 @@ function statusTone(status: string): 'neutral' | 'info' | 'success' | 'warning' 
   if (['SUSPENDED', 'EXPIRED'].includes(status)) return 'warning';
   if (['REMOVED', 'REVOKED'].includes(status)) return 'danger';
   return 'neutral';
-}
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.valueOf()) ? '—' : parsed.toLocaleDateString();
 }

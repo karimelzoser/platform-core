@@ -6,6 +6,7 @@ import {
   type CampaignRunSnapshot,
   type CampaignWorkflowReference,
 } from '@platform/campaigns';
+import { withActivitySupport } from './activity-support.js';
 
 export interface CampaignActivities {
   campaignSnapshot(reference: CampaignWorkflowReference): Promise<CampaignRunSnapshot>;
@@ -27,11 +28,11 @@ export function createCampaignActivities(
     permissions: ['campaigns.read'],
   });
   return {
-    campaignSnapshot: (input) => {
+    campaignSnapshot: withActivitySupport(async (input) => {
       const reference = campaignWorkflowReferenceSchema.parse(input);
       return lifecycle.snapshot(context(reference), reference);
-    },
-    markCampaignRunDue: async (input) => {
+    }),
+    markCampaignRunDue: withActivitySupport(async (input) => {
       const reference = campaignWorkflowReferenceSchema.parse(input);
       const requestContext = context(reference);
       const snapshot = await lifecycle.snapshot(requestContext, reference);
@@ -41,6 +42,6 @@ export function createCampaignActivities(
         reference,
       );
       return { status: due.result.status };
-    },
+    }),
   };
 }

@@ -173,10 +173,14 @@ async function assertResponsiveAndRtl(page: Page, testInfo: TestInfo) {
   await expect(page.getByRole('search')).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator('.customer-table thead')).toHaveCSS('display', 'none');
-  await page.getByRole('button', { name: 'العربية · RTL' }).click();
+  await page.getByRole('button', { name: 'العربية' }).click();
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
   await expect(page.locator('html')).toHaveAttribute('lang', 'ar');
-  await page.getByRole('button', { name: 'English · LTR' }).click();
+  // Real Arabic text, not only a direction flip.
+  await expect(page.getByRole('heading', { name: 'العملاء', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'تصفية' })).toBeVisible();
+  await page.getByRole('button', { name: 'English' }).click();
+  await expect(page.getByRole('heading', { name: 'Customers', exact: true })).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('dir', 'ltr');
   const screenshot = testInfo.outputPath('crm-mobile-rtl-ltr.png');
   await page.screenshot({ path: screenshot, fullPage: true });

@@ -1,6 +1,6 @@
 # Implementation Status
 
-**Last reconciled:** 2026-12-13
+**Last reconciled:** 2026-12-14
 
 **Overall release state:** IN PROGRESS — engineering alpha, not a production release candidate.
 
@@ -8,7 +8,7 @@
 
 **Main CI evidence:** the Sales merge commit records green Continuous Integration #651 for the Sales repository closure. Recovery previously passed Continuous Integration #551 (`38153985259`).
 
-**Current product workstream:** Campaigns on `codex/campaigns-production-closure-20261213` (local branch, not pushed, no exact-head CI yet).
+**Current product workstream:** release-acceptance preparation (queue item 23) on `codex/campaigns-production-closure-20261213`, local head `bfa91ac` (unpushed stack on merged Sales main, no exact-head CI yet). Every workstream 1–22 has a locally implemented, unit-verified increment on this branch; exact-head CI, live DB/RLS/browser proof, real providers and deploy are owed across the board. See `docs/RELEASE_ACCEPTANCE.md` for the per-item have/owed table and the 2026-12-14 local validation baseline (556/556 unit tests, typecheck/build pass, security scripts 6/7 with a diagnosed cached-image manifest gap).
 
 **Requested Render preview:** not provisioned yet. The connected Render account exposes workspace `Preneura`, but isolated Postgres creation currently returns account-level `402 Payment information is required`. Repository implementation continues independently; this external hosting condition is not production or repository evidence.
 
@@ -40,19 +40,22 @@ Real provider delivery transports, production consent/provider policy evidence a
 
 Merged as `31f82141abbb9b8a955b7b0e6ba0b45308b2d561`; the merge commit records green CI #651. Repository scope includes CRM-referenced leads, qualification, configurable pipelines/stages, opportunities/activities, tenant-qualified schema/RLS/guards, protected API/UI, and two-tenant RLS, lifecycle and browser evidence.
 
-## Campaigns — IN PROGRESS / CURRENT
+## Branch increments 1–22 — IMPLEMENTED LOCALLY, evidence owed
 
-Branch `codex/campaigns-production-closure-20261213` is based on merged Sales main and is not pushed.
+Branch `codex/campaigns-production-closure-20261213` is based on merged Sales main and is not pushed. Migrations run 0001–0063. Each increment below is unit-verified locally only; none is CI-proven, live-DB-proven, browser-proven or deployed.
 
-Implemented on the branch:
+- **Campaigns (item 1):** migrations `0048`/`0049`; consent/suppression frozen at schedule and re-checked at dispatch (unknown consent is never permission; no dispatchable conversation = recorded skip, never a parallel send); scheduling/timezones/send windows, deterministic recipient identity, batching/rate limits, approval-gated launch/pause/resume/cancel, dispatch saga with no duplicate send on retry, receipt sync, metering, attribution; Temporal schedule coordination; `/campaigns` workspace; RLS/lifecycle/browser specs exist, exact-head CI owed.
+- **CRM/Inbox/Tickets (item 2):** search/filter/pagination with totals, inbox name/preview/awaiting-reply, per-user read/unread (0050, actor-only mark-read/unread commands, unread filter/badge), ticket SLA summary. Remaining listed in the queue.
+- **Temporal (item 3):** shared workflow policy, heartbeat/classified failures, continue-as-new guard, processor isolation, stuck-items surface. Replay/restart CI evidence and remaining workflow families owed.
+- **Automation (4) / Configuration (5) / Simulation (6):** versioned allowlisted automations with durable runs (0051); blueprints/bundles with plain diff and approved apply/rollback via canonical commands (0052); side-effect-free simulation + automation test-run sharing evaluator semantics.
+- **Connectors (7):** protected secret resolver, real WhatsApp Cloud adapter with per-connection webhook verification, commit-first provider ordering (0053). Real staging certification and the other channel/commerce/carrier/payment adapters remain external/owed; fixtures never count.
+- **AI tools (8) / Gateway (9) / Knowledge (10) / Operators (11):** allowlisted typed-tool registry with tenant grants and approval-parked execution (0054); authenticated policy/budget gateway routing with provider fallback/breaker and redacted cost telemetry; access-scoped RAG with citations, injection scan and EN/AR eval harness (0055); ten operators with controlled modes, scope, caps, kill switch and evidence traces (0056).
+- **Custom Data (12) / Analytics (13) / Billing (14) / Developer (15):** typed custom objects via canonical commands (0057); 28 grounded metrics with honest ROI states (0058); plans/entitlements/quotas/cost writing/invoices (0059, no payment provider); scoped API keys and signed SSRF-guarded outbound webhooks (0060).
+- **Admin (16) / Governance (17):** tenant control center with canonical controls, audit viewer and honest health; customer export/erasure, consent, retention with floors and a classification gate (0061).
+- **UX/i18n (18):** real Arabic i18n foundation (typed 269-key catalog, parity compile-enforced), shell/core surfaces bilingual, RTL/a11y pass; ~68 files / ~1,506 hardcoded strings remain in later increments.
+- **Security (19) / Observability (20) / Performance (21) / Deployment-DR (22):** adversarial hardening with threat-model residuals; structured redacted logging, protected metrics, trace propagation, health/readiness, alerts (0062); SLOs with burn alerts, load harness, hot-path fixes, capacity model (0063); canonical backup-first deploy, backup/DR as code, restore drill, release checklist (repo-side only).
 
-- migrations `0048_campaigns.sql` and `0049_messaging_provider_identity_nulls.sql` with tenant-qualified audiences, suppressions, campaigns, frozen runs/recipients, append-only events/attributions/timeline, FORCE RLS and snapshot guards;
-- consent/suppression decisions frozen at schedule and re-checked at dispatch; unknown consent is never permission, and recipients without a dispatchable canonical Messaging conversation are recorded as skipped rather than sent through a parallel backend;
-- scheduling/timezones/send windows, deterministic recipient identity, batching/rate limits, approval-gated launch/pause/resume/cancel, Messaging dispatch saga with no duplicate send on retry, receipt sync, usage metering and conversion attribution;
-- Temporal schedule coordination, protected `/v1/campaigns` API and responsive `/campaigns` operator workspace;
-- unit, two-tenant RLS, application lifecycle and browser-journey tests.
-
-Campaigns is not complete until exact-head migrations/RLS, build/type/lint, lifecycle, protected browser, image/security, AI and secret-scan jobs are green and the reviewed PR is merged, followed by main verification. Real provider adapters, template/broadcast initiation, provider bounce/click receipts and complete Temporal failure evidence remain open.
+Promotion of any item still requires exact-head migrations/RLS, build/type/lint, lifecycle, protected browser, image/security, AI and secret-scan jobs green, merge and main verification — plus its item-specific remaining increments in `docs/CODEX_EXECUTION_QUEUE.md`.
 
 ## Strong foundations already on main
 
@@ -69,35 +72,13 @@ Campaigns is not complete until exact-head migrations/RLS, build/type/lint, life
 
 ## Production boundaries still open
 
-### Business domains
+Everything in `docs/RELEASE_ACCEPTANCE.md` marked owed, in short:
 
-- Campaigns — CURRENT (branch implementation; CI/provider gates remain).
-- Final CRM / Customer 360 / Unified Inbox / Tickets / SLA closure.
-- Commerce/Shipping real-provider and complete operator gaps beyond existing repository gates.
-
-### Durable processes
-
-Temporal infrastructure and selected Recovery orchestration are verified. Complete workflow/activity families, failure operations and replay/versioning evidence remain open across integrations, commerce, shipping, returns, campaigns, support and future automation.
-
-### Automation and configuration
-
-Automation Studio, Configuration Compiler and side-effect-free Configuration Simulation remain open.
-
-### Real providers and secrets
-
-Development connectors do not count as production adapters. Protected production secret resolution, OAuth/token lifecycle, signed provider account/webhook verification, transport rate limits/reconciliation and authorized staging evidence remain mandatory.
-
-### AI and knowledge
-
-Typed tool registry, production model/provider routing, RAG/knowledge ingestion/retrieval/citations, bilingual safety/quality evaluation and controlled AI Operators remain open.
-
-### Commercial/data platform
-
-Custom Data, Analytics/ROI products, commercial Billing/Entitlements, Developer Platform, operational Admin and formal Governance remain open.
-
-### Product and operations
-
-Complete EN/AR UX, production authentication/session/MFA journeys, adversarial security, production observability/alerts, capacity/SLOs, immutable service topology, durable media/secrets, backup/restore/PITR, previous-release upgrade/rollback drills, UAT and launch verification remain open.
+- **Evidence:** exact-head CI (quality/integration/api-image/hosted-preview-image/ai-gateway/secret-scan + vps-package), integration DB/RLS/Temporal proof for migrations 0048–0063 (RLS scripts still missing for 0051/0054/0055/0056/0057/0059/0060/0061), browser e2e EN/AR, merge + main verification, VPS deploy smoke and restore drill — all on one exact SHA.
+- **Real providers/secrets:** Meta staging certification, Instagram/Messenger/Email/Web Chat/Shopify/WooCommerce/carrier/payment adapters, OAuth/token lifecycle, external secret manager, payment provider for billing. Development fixtures never count.
+- **Remaining increments per item:** see the dependency-order list in `docs/CODEX_EXECUTION_QUEUE.md` (e.g. inbox media/identity-resolution, Temporal workflow families, i18n increments 2–5, governance legal-hold/DPA, observability live proof, DB-backed load/soak).
+- **External:** DNS/Traefik/Keycloak public access, offsite backup target/key custody/timers, registry publishing, PITR decision, Render preview billing.
+- **Known small gap:** `docker/Dockerfile.api` cached-install COPY block misses 9 workspace manifests, failing one security script (6/7); exact fix recorded in `docs/RELEASE_ACCEPTANCE.md`.
 
 ## Promotion rule
 

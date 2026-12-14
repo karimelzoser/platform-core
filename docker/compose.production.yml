@@ -1,24 +1,127 @@
+# Immutable-image production overlay (target state, queue item 22).
+#
+# This is the digest-pinned deployment shape for when CI publishes images
+# to a registry: application services only, on the existing external
+# platform_internal network, infrastructure untouched. It is NOT yet the
+# live path: no CI job publishes images today, so there are no digests to
+# pull. The canonical live procedure is scripts/vps/deploy.sh against
+# docker/vps/compose.yml (docs/DEPLOYMENT_AND_DR.md). Do not point this
+# overlay at production until image publishing + digest provenance land.
+#
+# /etc/platform/platform.env must carry the full environment contract
+# (docs/ENVIRONMENT_CONTRACT.md), including METRICS_TOKEN,
+# AI_GATEWAY_SERVICE_TOKEN and
+# PLATFORM_SECRET_DEVELOPER_WEBHOOK_SIGNING_MASTER, plus:
+#   WORKER_HEALTH_FILE=/srv/platform/ops/worker-health.json
+#   BACKUP_MARKER_FILE=/srv/platform/ops/backup-marker
+# The platform_ops volume below is the shared worker-health/backup-marker
+# mount; the host backup job must write the marker into that volume.
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: '10m'
+    max-file: '5'
+
+x-app-common: &app-common
+  env_file: /etc/platform/platform.env
+  networks: [platform_internal]
+  restart: unless-stopped
+  security_opt: [no-new-privileges:true]
+  logging: *default-logging
+  stop_grace_period: 30s
+
 services:
+  migrate:
+    image: ${PLATFORM_MIGRATOR_IMAGE:?set immutable migrator image digest}
+    env_file: /etc/platform/platform.env
+    networks: [platform_internal]
+    restart: 'no'
+    security_opt: [no-new-privileges:true]
+    logging: *default-logging
+    deploy: { resources: { limits: { cpus: '0.50', memory: 256M } } }
+
   api:
+    <<: *app-common
     image: ${PLATFORM_API_IMAGE:?set immutable API image digest}
-    env_file: /etc/platform/platform.env
-    networks: [platform_internal]
-    volumes: [platform_media:/srv/platform/media]
-    restart: unless-stopped
-    deploy: { resources: { limits: { cpus: '0.75', memory: 512M } } }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    volumes:
+      - platform_media:/srv/platform/media
+      - platform_ops:/srv/platform/ops
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+    deploy: { resources: { limits: { cpus: '1.00', memory: 768M } } }
+
   worker:
+    <<: *app-common
     image: ${PLATFORM_WORKER_IMAGE:?set immutable worker image digest}
-    env_file: /etc/platform/platform.env
-    networks: [platform_internal]
-    volumes: [platform_media:/srv/platform/media:ro]
-    restart: unless-stopped
-    deploy: { resources: { limits: { cpus: '0.50', memory: 512M } } }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    volumes:
+      - platform_media:/srv/platform/media:ro
+      - platform_ops:/srv/platform/ops
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3002/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    deploy: { resources: { limits: { cpus: '1.00', memory: 768M } } }
+
   ai-gateway:
+    <<: *app-common
     image: ${PLATFORM_AI_GATEWAY_IMAGE:?set immutable AI gateway image digest}
-    env_file: /etc/platform/platform.env
-    networks: [platform_internal]
-    restart: unless-stopped
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
     deploy: { resources: { limits: { cpus: '0.50', memory: 512M } } }
+
+  web:
+    <<: *app-common
+    image: ${PLATFORM_WEB_IMAGE:?set immutable web image digest}
+    depends_on:
+      api: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+    deploy: { resources: { limits: { cpus: '0.75', memory: 512M } } }
 
 networks:
   platform_internal:
@@ -26,3 +129,4 @@ networks:
 
 volumes:
   platform_media:
+  platform_ops:

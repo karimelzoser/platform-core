@@ -4,16 +4,25 @@ RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY patches patches
 COPY apps/api/package.json apps/api/package.json
+COPY packages/ai-tools/package.json packages/ai-tools/package.json
+COPY packages/analytics/package.json packages/analytics/package.json
 COPY packages/auth/package.json packages/auth/package.json
 COPY packages/authorization/package.json packages/authorization/package.json
+COPY packages/automation/package.json packages/automation/package.json
+COPY packages/billing/package.json packages/billing/package.json
 COPY packages/campaigns/package.json packages/campaigns/package.json
 COPY packages/command-execution/package.json packages/command-execution/package.json
 COPY packages/commerce/package.json packages/commerce/package.json
 COPY packages/connectors/package.json packages/connectors/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/crm/package.json packages/crm/package.json
+COPY packages/custom-data/package.json packages/custom-data/package.json
 COPY packages/database/package.json packages/database/package.json
+COPY packages/developer/package.json packages/developer/package.json
+COPY packages/governance/package.json packages/governance/package.json
+COPY packages/knowledge/package.json packages/knowledge/package.json
 COPY packages/media/package.json packages/media/package.json
+COPY packages/observability/package.json packages/observability/package.json
 COPY packages/recovery/package.json packages/recovery/package.json
 RUN pnpm install --frozen-lockfile
 COPY apps/api apps/api
