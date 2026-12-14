@@ -17,10 +17,10 @@ import re
 import threading
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Awaitable, Callable
 from uuid import UUID
 
 from .config import BudgetCap, GatewayConfig, ModelConfig
@@ -328,7 +328,7 @@ class GatewayService:
             estimate_cost(model, estimated_input, request.max_tokens)
             for model in candidates
         )
-        now = datetime.fromtimestamp(self.clock(), tz=timezone.utc)
+        now = datetime.fromtimestamp(self.clock(), tz=UTC)
         reservation = self.budget.reserve(
             request.tenant_id, budget_cap, worst_case, now
         )
@@ -394,7 +394,7 @@ class GatewayService:
                     provider.complete(provider_request),
                     timeout=model.timeout_seconds + 5,
                 )
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 error = ProviderError("provider_timeout", retryable=True, status_code=504)
             except ProviderError as caught:
                 error = caught
@@ -480,7 +480,7 @@ class GatewayService:
             raise failure
 
         idempotency_key = request.idempotency_key or request_id
-        occurred_at = datetime.fromtimestamp(self.clock(), tz=timezone.utc).isoformat()
+        occurred_at = datetime.fromtimestamp(self.clock(), tz=UTC).isoformat()
         self._emit(
             request,
             request_id,

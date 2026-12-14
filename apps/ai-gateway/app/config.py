@@ -16,9 +16,9 @@ Fail-closed defaults:
 import json
 import os
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
-from typing import Mapping
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -58,8 +58,8 @@ class GatewayConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class BudgetCap:
-    daily_cap: Decimal = Decimal("0")
-    monthly_cap: Decimal = Decimal("0")
+    daily_cap: Decimal = Decimal(0)
+    monthly_cap: Decimal = Decimal(0)
     currency: str = "USD"
 
 

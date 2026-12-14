@@ -10,11 +10,11 @@ from app.telemetry import InMemoryTelemetrySink
 from helpers import OTHER_TENANT, TENANT, TICKET_ID, fake_model, make_env
 
 
-def run(coro):  # noqa: ANN001, ANN202
+def run(coro):
     return asyncio.run(coro)
 
 
-def make_service(sink: InMemoryTelemetrySink | None = None, **env_overrides: str):  # noqa: ANN202
+def make_service(sink: InMemoryTelemetrySink | None = None, **env_overrides: str):
     return GatewayService(
         load_gateway_config(make_env(**env_overrides)),
         telemetry=sink or InMemoryTelemetrySink(),
@@ -159,7 +159,7 @@ class ScriptedProvider:
         self.fail_times = fail_times
         self.calls = 0
 
-    async def complete(self, provider_request):  # noqa: ANN001, ANN202
+    async def complete(self, provider_request):
         self.calls += 1
         if self.calls <= self.fail_times:
             raise ProviderError("provider_unavailable", retryable=True, status_code=503)
@@ -216,7 +216,7 @@ def test_circuit_breaker_skips_failing_model() -> None:
 
 def test_non_retryable_error_does_not_fall_back() -> None:
     class AuthFailing:
-        async def complete(self, provider_request):  # noqa: ANN001, ANN202
+        async def complete(self, provider_request):
             raise ProviderError("provider_auth_failed", retryable=False, status_code=503)
 
     service = two_model_service({"m1": AuthFailing(), "m2": ScriptedProvider(0)})

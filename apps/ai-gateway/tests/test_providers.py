@@ -13,11 +13,11 @@ from app.providers import (
 from helpers import TICKET_ID, make_env
 
 
-def run(coro):  # noqa: ANN001, ANN202
+def run(coro):
     return asyncio.run(coro)
 
 
-def real_model_config():  # noqa: ANN202
+def real_model_config():
     model = {
         "id": "real-1",
         "provider": "openai_compatible",
@@ -31,7 +31,7 @@ def real_model_config():  # noqa: ANN202
     return load_gateway_config(make_env(AI_GATEWAY_MODELS_JSON=json.dumps([model]))).models[0]
 
 
-def request_for(model) -> ProviderRequest:  # noqa: ANN001
+def request_for(model) -> ProviderRequest:
     return ProviderRequest(
         model=model,
         messages=(ChatMessage("user", "hello"),),

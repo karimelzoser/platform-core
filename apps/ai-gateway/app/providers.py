@@ -11,11 +11,11 @@ import asyncio
 import json
 import math
 import os
-import socket
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable, Protocol
+from typing import Protocol
 
 from .config import ModelConfig
 
@@ -121,7 +121,7 @@ Opener = Callable[[str, dict, bytes, float], "tuple[int, bytes]"]
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
         # Never follow a redirect with the Authorization header attached.
         return None
 
@@ -172,7 +172,7 @@ class OpenAICompatibleProvider:
             status, raw = await asyncio.to_thread(
                 self._opener, url, headers, body, model.timeout_seconds
             )
-        except (TimeoutError, socket.timeout):
+        except TimeoutError:
             raise ProviderError(
                 "provider_timeout", retryable=True, status_code=504
             ) from None

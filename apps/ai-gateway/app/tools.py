@@ -11,8 +11,8 @@ drift fails closed because the API rejects unknown tools/inputs.
 """
 
 import uuid
+from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Mapping
 from uuid import UUID
 
 MAX_PROPOSALS_PER_RESPONSE = 8
@@ -247,12 +247,15 @@ def validate_tool_input(spec: ToolSpec, raw: object) -> dict:
                 )
             continue
         validated[field.name] = _validate_field(spec, field, raw[field.name])
-    if spec.id == "lead.qualify" and validated.get("status") == "DISQUALIFIED":
-        if not validated.get("disqualificationReason"):
-            raise ToolProposalError(
-                "invalid_tool_input",
-                "lead.qualify.disqualificationReason is required when DISQUALIFIED",
-            )
+    if (
+        spec.id == "lead.qualify"
+        and validated.get("status") == "DISQUALIFIED"
+        and not validated.get("disqualificationReason")
+    ):
+        raise ToolProposalError(
+            "invalid_tool_input",
+            "lead.qualify.disqualificationReason is required when DISQUALIFIED",
+        )
     return validated
 
 
