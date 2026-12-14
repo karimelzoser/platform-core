@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
   LocalMediaStore,
+  MEDIA_CONTENT_TYPES,
+  mediaBytesMatchContentType,
   mediaReferenceSchema,
   outboundAttachmentSchema,
   type OutboundAttachment,
@@ -26,11 +28,20 @@ export class MediaService {
       bytes: Uint8Array;
     },
   ): Promise<OutboundAttachment> {
+    const contentType = input.contentType.trim().toLowerCase().split(';')[0]?.trim() ?? '';
+    if (MEDIA_CONTENT_TYPES[contentType] !== input.mediaType) {
+      throw new Error(
+        `Content type ${contentType || '(empty)'} is not accepted for ${input.mediaType} media`,
+      );
+    }
+    if (!mediaBytesMatchContentType(contentType, input.bytes)) {
+      throw new Error('Media bytes do not match the claimed content type');
+    }
     const fileName = input.fileName.replaceAll(/[^a-zA-Z0-9._-]/g, '_').slice(0, 255) || 'upload';
     const attachment = outboundAttachmentSchema.parse({
       storageKey: `uploads/${randomUUID()}-${fileName}`,
       mediaType: input.mediaType,
-      contentType: input.contentType,
+      contentType,
       fileName,
       byteSize: input.bytes.byteLength,
     });

@@ -261,6 +261,7 @@ export class SalesService {
         permission: 'sales.pipelines.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'sales.pipeline', id: pipelineId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'sales.pipeline.created',
           data: () => ({ pipelineId, stageCount: stageIds.length }),
@@ -309,6 +310,7 @@ export class SalesService {
         permission: 'sales.leads.create',
         risk: 'LOW',
         resource: () => ({ type: 'sales.lead', id: leadId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'sales.lead.created',
           data: () => ({ leadId, customerId: validated.customerId, source: validated.source }),
@@ -337,6 +339,7 @@ export class SalesService {
     idempotencyKey: string,
     leadId: string,
     input: SalesQualificationInput,
+    approvalId?: string,
   ): Promise<CommandResult<{ leadId: string; status: string; score: number }>> {
     const id = uuidSchema.parse(leadId);
     const validated = qualificationInputSchema.parse(input);
@@ -369,7 +372,7 @@ export class SalesService {
           return { leadId: id, status: validated.status, score: validated.score };
         },
       },
-      { context, input: validated, idempotencyKey },
+      { context, input: validated, idempotencyKey, ...(approvalId ? { approvalId } : {}) },
     );
   }
 
@@ -386,6 +389,7 @@ export class SalesService {
         permission: 'sales.opportunities.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'sales.opportunity', id: opportunityId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'sales.opportunity.created',
           data: () => ({
@@ -592,6 +596,7 @@ export class SalesService {
         permission: 'sales.leads.update',
         risk: 'LOW',
         resource: () => ({ type: 'sales.activity', id: activityId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'sales.activity.created',
           data: () => ({ activityId, type: validated.type, customerId: validated.customerId }),

@@ -304,6 +304,7 @@ export class ReturnsService {
         permission: 'returns.create',
         risk: 'MEDIUM',
         resource: () => ({ type: 'returns.request', id: requestId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'returns.request.created',
           data: () => ({ requestId, orderId: validated.orderId, kind: validated.kind }),

@@ -10,7 +10,7 @@ import {
   Post,
   UnauthorizedException,
 } from '@nestjs/common';
-import { CommandExecutionError } from '@platform/command-execution';
+import { ApprovalRequiredError, CommandExecutionError } from '@platform/command-execution';
 import { ZodError } from 'zod';
 import {
   AuthenticatedContextService,
@@ -380,6 +380,7 @@ export class IdentityController {
       if (error instanceof ZodError)
         throw new BadRequestException(error.issues[0]?.message ?? 'Invalid input');
       if (error instanceof IdentityInvariantError) throw new ConflictException(error.message);
+      if (error instanceof ApprovalRequiredError) throw error;
       if (error instanceof CommandExecutionError) {
         if (error.code === 'authorization_denied') throw new ForbiddenException(error.message);
         if (error.code === 'approval_required' || error.code === 'approval_unavailable') {

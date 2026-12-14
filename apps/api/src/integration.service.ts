@@ -6,8 +6,12 @@ import {
   type TenantRequestContext,
 } from '@platform/command-execution';
 import {
+  ConnectorError,
   ConnectorRegistry,
+  isDevelopmentConnectorKey,
+  isSecretReference,
   providerAssetSchema,
+  SecretResolutionError,
   type Connector,
   type ProviderAsset,
 } from '@platform/connectors';
@@ -20,12 +24,30 @@ import {
 } from '@platform/database';
 import { z } from 'zod';
 
+/**
+ * Connection settings are bounded, non-secret configuration. Each real
+ * adapter additionally validates its own strict settings schema before any
+ * provider call; secrets belong behind the secret reference, never here.
+ */
+const boundedSettingsSchema = z
+  .record(z.string().min(1).max(128), z.unknown())
+  .refine((settings) => Object.keys(settings).length <= 32, {
+    message: 'Connection settings must contain at most 32 keys',
+  })
+  .refine((settings) => JSON.stringify(settings).length <= 8_192, {
+    message: 'Connection settings must serialize to at most 8192 bytes',
+  });
+
 const connectInputSchema = z.object({
   connectorKey: z.string().regex(/^[a-z][a-z0-9-]*$/),
   displayName: z.string().trim().min(1).max(200),
+  // Typed reference only (secret://… for real adapters,
+  // development://… for development fixtures). A raw provider token is
+  // rejected here so it can never be persisted (audit P1-4); the
+  // connector-specific check runs in assertSecretReferenceShape.
   secretReference: z.string().trim().min(1).max(500),
   keyVersion: z.string().trim().min(1).max(100),
-  settings: z.record(z.string(), z.unknown()).default({}),
+  settings: boundedSettingsSchema.default({}),
 });
 
 export type ConnectIntegrationInput = z.input<typeof connectInputSchema>;
@@ -117,8 +139,16 @@ export interface IntegrationProviderAction {
 
 /**
  * Tenant-scoped connection lifecycle. The only credential value accepted here
- * is an opaque secret-manager reference; validation occurs before the command
- * transaction and secrets never enter audit or outbox records.
+ * is an opaque typed secret reference; secrets never enter audit or outbox
+ * records (only a reference fingerprint does).
+ *
+ * Ordering (audit P1-3): no provider call happens before authorization,
+ * approval and commit. Connect/rotate commit the desired state first
+ * (connection PENDING / new reference active), then validate against the
+ * provider post-commit and record the outcome in a new tenant transaction.
+ * Asset refresh and health checks likewise commit their command first and
+ * call the provider afterwards. Local shape validation (settings bounds,
+ * reference format) is not a provider call and stays pre-command.
  */
 export class IntegrationService {
   public constructor(
@@ -174,23 +204,21 @@ export class IntegrationService {
     idempotencyKey: string,
     input: ConnectIntegrationInput,
     approvalId?: string,
-  ): Promise<CommandResult<{ connectionId: string; status: 'CONNECTED' }>> {
+  ): Promise<CommandResult<{ connectionId: string; status: 'PENDING' | 'CONNECTED' | 'FAILED' }>> {
     const validated = connectInputSchema.parse(input);
     const connector = this.connectors.get(validated.connectorKey);
-    await connector.validateConnection({
-      settings: validated.settings,
-      secretReference: validated.secretReference,
-    });
+    assertSecretReferenceShape(validated.connectorKey, validated.secretReference);
     const connectionId = randomUUID();
     const secretReferenceId = randomUUID();
     const capabilities = [...connector.manifest.capabilities];
 
-    return this.commands.execute(
+    const committed = await this.commands.execute(
       {
         action: 'integrations.connection.connect',
         permission: 'integrations.manage',
         risk: 'HIGH',
         resource: () => ({ type: 'integration.connection', id: connectionId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'integration.connection.connected',
           data: (_input, result) => ({
@@ -204,7 +232,7 @@ export class IntegrationService {
             connectionId: result.connectionId,
             connectorKey: validated.connectorKey,
             displayName: validated.displayName,
-            status: 'CONNECTED',
+            status: result.status,
           }),
           metadata: () => ({ keyVersion: validated.keyVersion }),
         },
@@ -234,13 +262,13 @@ export class IntegrationService {
           )`.execute(transaction);
           await sql`insert into integrations.connections (
             id, tenant_id, connector_key, secret_reference_id, display_name, status,
-            settings, capabilities, last_validated_at
+            settings, capabilities
           ) values (
             ${connectionId}::uuid, ${context.tenantId}::uuid, ${validated.connectorKey},
-            ${secretReferenceId}::uuid, ${validated.displayName}, 'CONNECTED',
-            ${JSON.stringify(validated.settings)}::jsonb, ${JSON.stringify(capabilities)}::jsonb, now()
+            ${secretReferenceId}::uuid, ${validated.displayName}, 'PENDING',
+            ${JSON.stringify(validated.settings)}::jsonb, ${JSON.stringify(capabilities)}::jsonb
           )`.execute(transaction);
-          return { connectionId, status: 'CONNECTED' as const };
+          return { connectionId, status: 'PENDING' as const };
         },
       },
       {
@@ -256,6 +284,29 @@ export class IntegrationService {
         ...(approvalId ? { approvalId } : {}),
       },
     );
+    if (committed.replayed) {
+      // No second provider call on replay; report the recorded state.
+      const storedConnectionId = (committed.result as { connectionId?: unknown }).connectionId;
+      const replayedConnectionId =
+        typeof storedConnectionId === 'string' ? storedConnectionId : connectionId;
+      const recorded = await this.recordedConnectionStatus(context, replayedConnectionId);
+      return {
+        ...committed,
+        result: { connectionId: replayedConnectionId, status: recorded },
+      } as CommandResult<{
+        connectionId: string;
+        status: 'PENDING' | 'CONNECTED' | 'FAILED';
+      }>;
+    }
+    // Post-commit provider validation: authorization, approval and the
+    // desired-state transaction have all completed before this call.
+    const status = await this.validateAndRecordConnectionState(context, {
+      connectionId,
+      connector,
+      settings: validated.settings,
+      secretReference: validated.secretReference,
+    });
+    return { ...committed, result: { connectionId, status } };
   }
 
   public async disconnect(
@@ -643,34 +694,12 @@ export class IntegrationService {
     approvalId?: string,
   ): Promise<CommandResult<{ connectionId: string; assetCount: number }>> {
     const id = z.guid().parse(connectionId);
-    const target = await withTenantTransaction(this.database, context, async (transaction) => {
-      const result = await sql<{
-        connector_key: string;
-        settings: Record<string, unknown>;
-        reference: string | null;
-      }>`select connection.connector_key, connection.settings, secret.reference
-        from integrations.connections as connection
-        left join integrations.secret_references as secret
-          on secret.tenant_id = connection.tenant_id and secret.id = connection.secret_reference_id
-        where connection.id = ${id}::uuid
-        for share`.execute(transaction);
-      return result.rows[0];
-    });
-    if (!target?.reference) throw new Error('Connection was not found or has no secret reference');
-    const connector = this.connectors.get(target.connector_key);
+    // Local capability check only; the provider call happens post-commit.
+    const target = await this.resolveConnectionTarget(context, id);
+    const connector = this.connectors.get(target.connectorKey);
     if (!supportsAssetDiscovery(connector))
       throw new Error('Connector does not support provider asset discovery');
-    const assets = providerAssetSchema
-      .array()
-      .max(1_000)
-      .parse(
-        await connector.discoverAssets({
-          connectionId: id,
-          settings: target.settings,
-          secretReference: target.reference,
-        }),
-      );
-    return this.commands.execute(
+    const committed = await this.commands.execute(
       {
         action: 'integrations.connection.assets.refresh',
         permission: 'integrations.manage',
@@ -683,9 +712,10 @@ export class IntegrationService {
         },
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {
-          for (const asset of assets)
-            await this.upsertAsset(transaction, context.tenantId, id, asset);
-          return { connectionId: id, assetCount: assets.length };
+          const connection = await sql<{ id: string }>`select id
+            from integrations.connections where id = ${id}::uuid for share`.execute(transaction);
+          if (!connection.rows[0]) throw new Error('Connection was not found');
+          return { connectionId: id, assetCount: 0 };
         },
       },
       {
@@ -695,6 +725,37 @@ export class IntegrationService {
         ...(approvalId ? { approvalId } : {}),
       },
     );
+    if (committed.replayed) {
+      const assetCount = await withTenantTransaction(
+        this.database,
+        context,
+        async (transaction) => {
+          const counted = await sql<{ count: number }>`select count(*)::integer as count
+            from integrations.provider_assets where connection_id = ${id}::uuid`.execute(
+            transaction,
+          );
+          return counted.rows[0]?.count ?? 0;
+        },
+      );
+      return { ...committed, result: { connectionId: id, assetCount } } as CommandResult<{
+        connectionId: string;
+        assetCount: number;
+      }>;
+    }
+    const assets = providerAssetSchema
+      .array()
+      .max(1_000)
+      .parse(
+        await connector.discoverAssets({
+          connectionId: id,
+          settings: target.settings,
+          secretReference: target.secretReference,
+        }),
+      );
+    await withTenantTransaction(this.database, context, async (transaction) => {
+      for (const asset of assets) await this.upsertAsset(transaction, context.tenantId, id, asset);
+    });
+    return { ...committed, result: { connectionId: id, assetCount: assets.length } };
   }
 
   public async rotateSecret(
@@ -703,7 +764,13 @@ export class IntegrationService {
     connectionId: string,
     input: SecretRotationInput,
     approvalId?: string,
-  ): Promise<CommandResult<{ connectionId: string; keyVersion: string }>> {
+  ): Promise<
+    CommandResult<{
+      connectionId: string;
+      keyVersion: string;
+      status: 'PENDING' | 'CONNECTED' | 'FAILED';
+    }>
+  > {
     const id = z.guid().parse(connectionId);
     const validated = secretRotationInputSchema.parse(input);
     const target = await withTenantTransaction(this.database, context, async (transaction) => {
@@ -718,12 +785,9 @@ export class IntegrationService {
     if (!target?.secret_reference_id)
       throw new Error('Connection was not found or has no secret reference');
     const connector = this.connectors.get(target.connector_key);
-    await connector.validateConnection({
-      settings: target.settings,
-      secretReference: validated.secretReference,
-    });
+    assertSecretReferenceShape(target.connector_key, validated.secretReference);
     const newReferenceId = randomUUID();
-    return this.commands.execute(
+    const committed = await this.commands.execute(
       {
         action: 'integrations.connection.secret.rotate',
         permission: 'integrations.secrets.rotate',
@@ -750,7 +814,7 @@ export class IntegrationService {
             id: string;
             secret_reference_id: string;
           }>`update integrations.connections
-            set secret_reference_id = ${newReferenceId}::uuid, last_validated_at = now(),
+            set secret_reference_id = ${newReferenceId}::uuid, status = 'PENDING',
                 last_error_code = null, last_error_detail = null, updated_at = now()
             where id = ${id}::uuid and secret_reference_id = ${target.secret_reference_id}::uuid
             returning id, secret_reference_id`.execute(transaction);
@@ -764,7 +828,7 @@ export class IntegrationService {
                 revoked_at = case when ${remaining.rows[0]?.count ?? 0} = 0 then now() else null end,
                 rotated_at = now()
             where id = ${target.secret_reference_id}::uuid`.execute(transaction);
-          return { connectionId: id, keyVersion: validated.keyVersion };
+          return { connectionId: id, keyVersion: validated.keyVersion, status: 'PENDING' as const };
         },
       },
       {
@@ -778,6 +842,29 @@ export class IntegrationService {
         ...(approvalId ? { approvalId } : {}),
       },
     );
+    if (committed.replayed) {
+      const recorded = await this.recordedConnectionStatus(context, id);
+      return {
+        ...committed,
+        result: { connectionId: id, keyVersion: validated.keyVersion, status: recorded },
+      } as CommandResult<{
+        connectionId: string;
+        keyVersion: string;
+        status: 'PENDING' | 'CONNECTED' | 'FAILED';
+      }>;
+    }
+    // Post-commit validation of the rotated reference; a bad rotation marks
+    // the connection FAILED instead of silently staying CONNECTED.
+    const status = await this.validateAndRecordConnectionState(context, {
+      connectionId: id,
+      connector,
+      settings: target.settings,
+      secretReference: validated.secretReference,
+    });
+    return {
+      ...committed,
+      result: { connectionId: id, keyVersion: validated.keyVersion, status },
+    };
   }
 
   public async checkHealth(
@@ -792,34 +879,9 @@ export class IntegrationService {
     }>
   > {
     const id = z.guid().parse(connectionId);
-    const target = await withTenantTransaction(this.database, context, async (transaction) => {
-      const result = await sql<{
-        connector_key: string;
-        settings: Record<string, unknown>;
-        reference: string | null;
-      }>`select connection.connector_key, connection.settings, secret.reference
-        from integrations.connections as connection
-        left join integrations.secret_references as secret
-          on secret.tenant_id = connection.tenant_id and secret.id = connection.secret_reference_id
-        where connection.id = ${id}::uuid
-        for share`.execute(transaction);
-      return result.rows[0];
-    });
-    if (!target?.reference) throw new Error('Connection was not found or has no secret reference');
-    const connector = this.connectors.get(target.connector_key);
-    let status: 'HEALTHY' | 'UNHEALTHY' = 'HEALTHY';
-    let latencyMs: number | null = null;
-    try {
-      latencyMs = (
-        await connector.health({
-          settings: target.settings,
-          secretReference: target.reference,
-        })
-      ).latencyMs;
-    } catch {
-      status = 'UNHEALTHY';
-    }
-    return this.commands.execute(
+    const target = await this.resolveConnectionTarget(context, id);
+    const connector = this.connectors.get(target.connectorKey);
+    const committed = await this.commands.execute(
       {
         action: 'integrations.connection.health_check',
         permission: 'integrations.read',
@@ -832,31 +894,169 @@ export class IntegrationService {
         },
         audit: { afterState: (_input, result) => result },
         execute: async (transaction) => {
-          await sql`insert into integrations.connection_health (
-            tenant_id, connection_id, status, checked_at, latency_ms, detail
-          ) values (
-            ${context.tenantId}::uuid, ${id}::uuid, ${status}, now(), ${latencyMs},
-            ${JSON.stringify(status === 'HEALTHY' ? {} : { code: 'CONNECTOR_HEALTH_CHECK_FAILED' })}::jsonb
-          ) on conflict (tenant_id, connection_id) do update
-            set status = excluded.status, checked_at = excluded.checked_at,
-                latency_ms = excluded.latency_ms, detail = excluded.detail`.execute(transaction);
-          const updated = await sql<{ id: string }>`update integrations.connections
-            set status = case
-                  when status in ('CONNECTED', 'DEGRADED') and ${status} = 'HEALTHY' then 'CONNECTED'
-                  when status in ('CONNECTED', 'DEGRADED') and ${status} = 'UNHEALTHY' then 'DEGRADED'
-                  else status end,
-                last_error_code = case when ${status} = 'UNHEALTHY'
-                  then 'CONNECTOR_HEALTH_CHECK_FAILED' else null end,
-                last_error_detail = null,
-                updated_at = now()
-            where id = ${id}::uuid
-            returning id`.execute(transaction);
-          if (!updated.rows[0]) throw new Error('Connection was not found');
-          return { connectionId: id, status, latencyMs };
+          const connection = await sql<{ id: string }>`select id
+            from integrations.connections where id = ${id}::uuid for share`.execute(transaction);
+          if (!connection.rows[0]) throw new Error('Connection was not found');
+          return { connectionId: id, status: 'UNHEALTHY' as const, latencyMs: null };
         },
       },
       { context, input: { connectionId: id }, idempotencyKey },
     );
+    if (committed.replayed) {
+      const recorded = await withTenantTransaction(this.database, context, async (transaction) => {
+        const health = await sql<{ status: string; latency_ms: number | null }>`select status,
+            latency_ms from integrations.connection_health
+          where connection_id = ${id}::uuid`.execute(transaction);
+        return health.rows[0];
+      });
+      return {
+        ...committed,
+        result: {
+          connectionId: id,
+          status: recorded?.status === 'HEALTHY' ? ('HEALTHY' as const) : ('UNHEALTHY' as const),
+          latencyMs: recorded?.latency_ms ?? null,
+        },
+      } as CommandResult<{
+        connectionId: string;
+        status: 'HEALTHY' | 'UNHEALTHY';
+        latencyMs: number | null;
+      }>;
+    }
+    // Provider probe only after authorization + commit (audit P1-3).
+    let status: 'HEALTHY' | 'UNHEALTHY' = 'HEALTHY';
+    let latencyMs: number | null = null;
+    try {
+      latencyMs = (
+        await connector.health({
+          settings: target.settings,
+          secretReference: target.secretReference,
+        })
+      ).latencyMs;
+    } catch {
+      status = 'UNHEALTHY';
+    }
+    await withTenantTransaction(this.database, context, async (transaction) => {
+      await sql`insert into integrations.connection_health (
+        tenant_id, connection_id, status, checked_at, latency_ms, detail
+      ) values (
+        ${context.tenantId}::uuid, ${id}::uuid, ${status}, now(), ${latencyMs},
+        ${JSON.stringify(status === 'HEALTHY' ? {} : { code: 'CONNECTOR_HEALTH_CHECK_FAILED' })}::jsonb
+      ) on conflict (tenant_id, connection_id) do update
+        set status = excluded.status, checked_at = excluded.checked_at,
+            latency_ms = excluded.latency_ms, detail = excluded.detail`.execute(transaction);
+      await sql`update integrations.connections
+        set status = case
+              when status in ('CONNECTED', 'DEGRADED') and ${status} = 'HEALTHY' then 'CONNECTED'
+              when status in ('CONNECTED', 'DEGRADED') and ${status} = 'UNHEALTHY' then 'DEGRADED'
+              else status end,
+            last_error_code = case when ${status} = 'UNHEALTHY'
+              then 'CONNECTOR_HEALTH_CHECK_FAILED' else null end,
+            last_error_detail = null,
+            updated_at = now()
+        where id = ${id}::uuid`.execute(transaction);
+    });
+    return { ...committed, result: { connectionId: id, status, latencyMs } };
+  }
+
+  private async recordedConnectionStatus(
+    context: TenantRequestContext,
+    connectionId: string,
+  ): Promise<'PENDING' | 'CONNECTED' | 'FAILED'> {
+    const status = await withTenantTransaction(this.database, context, async (transaction) => {
+      const result = await sql<{ status: string }>`select status
+        from integrations.connections where id = ${connectionId}::uuid`.execute(transaction);
+      return result.rows[0]?.status;
+    });
+    return status === 'CONNECTED' || status === 'DEGRADED'
+      ? 'CONNECTED'
+      : status === 'FAILED'
+        ? 'FAILED'
+        : 'PENDING';
+  }
+
+  /** Tenant-scoped connection routing for post-commit provider calls. */
+  private async resolveConnectionTarget(
+    context: TenantRequestContext,
+    connectionId: string,
+  ): Promise<{
+    connectorKey: string;
+    settings: Record<string, unknown>;
+    secretReference: string;
+  }> {
+    const target = await withTenantTransaction(this.database, context, async (transaction) => {
+      const result = await sql<{
+        connector_key: string;
+        settings: Record<string, unknown>;
+        reference: string | null;
+      }>`select connection.connector_key, connection.settings, secret.reference
+        from integrations.connections as connection
+        left join integrations.secret_references as secret
+          on secret.tenant_id = connection.tenant_id and secret.id = connection.secret_reference_id
+        where connection.id = ${connectionId}::uuid
+        for share`.execute(transaction);
+      return result.rows[0];
+    });
+    if (!target?.reference) throw new Error('Connection was not found or has no secret reference');
+    return {
+      connectorKey: target.connector_key,
+      settings: target.settings,
+      secretReference: target.reference,
+    };
+  }
+
+  /**
+   * Post-commit provider validation for connect/rotate. Records CONNECTED or
+   * FAILED with a bounded error code in a new tenant transaction; the raw
+   * provider error and any secret material never persist.
+   */
+  private async validateAndRecordConnectionState(
+    context: TenantRequestContext,
+    input: {
+      connectionId: string;
+      connector: Connector;
+      settings: Record<string, unknown>;
+      secretReference: string;
+    },
+  ): Promise<'CONNECTED' | 'FAILED'> {
+    let status: 'CONNECTED' | 'FAILED' = 'CONNECTED';
+    let errorCode: string | null = null;
+    try {
+      await input.connector.validateConnection({
+        settings: input.settings,
+        secretReference: input.secretReference,
+      });
+    } catch (error) {
+      status = 'FAILED';
+      errorCode = validationErrorCode(error);
+    }
+    await withTenantTransaction(this.database, context, async (transaction) => {
+      await sql`update integrations.connections
+        set status = ${status},
+            last_validated_at = case when ${status} = 'CONNECTED' then now()
+              else last_validated_at end,
+            last_error_code = ${errorCode},
+            last_error_detail = null,
+            updated_at = now()
+        where id = ${input.connectionId}::uuid and status = 'PENDING'`.execute(transaction);
+      await sql`insert into platform.outbox_events (
+        tenant_id, event_type, source, correlation_id, causation_id, actor_type,
+        resource_type, resource_id, data, dedupe_key
+      ) values (
+        ${context.tenantId}::uuid,
+        ${
+          status === 'CONNECTED'
+            ? 'integration.connection.validated'
+            : 'integration.connection.validation_failed'
+        },
+        'integrations', ${context.correlationId}, ${input.connectionId}, 'INTEGRATION',
+        'integration.connection', ${input.connectionId},
+        ${JSON.stringify({ connectionId: input.connectionId, status, errorCode })}::jsonb,
+        ${`integration:connection:validation:${input.connectionId}:${status}:${secretReferenceFingerprint(input.secretReference)}`}
+      ) on conflict (tenant_id, dedupe_key) where dedupe_key is not null do nothing`.execute(
+        transaction,
+      );
+    });
+    return status;
   }
 
   private async upsertAsset(
@@ -917,15 +1117,54 @@ function supportsProviderAction(
   );
 }
 
-function assertPublicHttpsCallback(callbackUrl: string): void {
+const blockedCallbackSuffixes = ['.local', '.internal', '.intranet', '.home', '.corp', '.lan'];
+
+/**
+ * Static SSRF screen for provider webhook callback URLs. The provider (not
+ * this platform) calls the URL, but registering an intranet/metadata target
+ * would turn the provider into an SSRF oracle against the tenant's or the
+ * platform's network. DNS rebinding to private addresses can only be
+ * closed by the calling side; see docs/SECURITY.md residual risks.
+ */
+export function assertPublicHttpsCallback(callbackUrl: string): void {
   const url = new URL(callbackUrl);
+  const hostname = url.hostname.toLowerCase().replace(/\.$/u, '');
   if (
     url.protocol !== 'https:' ||
     url.username ||
     url.password ||
-    url.hostname === 'localhost' ||
-    isIP(url.hostname) !== 0 ||
-    url.hostname.includes(':')
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    !hostname.includes('.') ||
+    blockedCallbackSuffixes.some((suffix) => hostname.endsWith(suffix)) ||
+    isIP(hostname) !== 0 ||
+    hostname.includes(':')
   )
     throw new Error('Webhook callback must be a public HTTPS hostname');
+}
+
+/**
+ * Real adapters accept only typed secret:// references; development fixtures
+ * accept only their development:// references. Anything else — in
+ * particular a raw provider token pasted by mistake — is rejected before it
+ * can be persisted (audit P1-4).
+ */
+function assertSecretReferenceShape(connectorKey: string, secretReference: string): void {
+  if (isDevelopmentConnectorKey(connectorKey)) {
+    if (!secretReference.startsWith('development://')) {
+      throw new Error('Development fixture connections require a development:// reference');
+    }
+    return;
+  }
+  if (!isSecretReference(secretReference)) {
+    throw new Error(
+      'secretReference must be a typed secret:// reference; raw secret values are never accepted',
+    );
+  }
+}
+
+function validationErrorCode(error: unknown): string {
+  if (error instanceof ConnectorError) return error.code;
+  if (error instanceof SecretResolutionError) return `SECRET_${error.code}`;
+  return 'CONNECTION_VALIDATION_FAILED';
 }

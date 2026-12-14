@@ -201,6 +201,7 @@ export class ShippingRoutingService {
         permission: 'shipping.shipments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'shipping.location', id: locationId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.location.created',
           data: () => ({
@@ -298,6 +299,7 @@ export class ShippingRoutingService {
         permission: 'shipping.shipments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'shipping.zone', id: zoneId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'shipping.zone.created',
           data: () => ({ zoneId, code: validated.code }),
