@@ -19,9 +19,7 @@
     "preview:down": "sh scripts/preview/down.sh",
     "preview:reset": "sh scripts/preview/reset.sh",
     "preview:health": "sh scripts/preview/health.sh",
-    "prepare": "husky",
-    "perf:run": "node scripts/perf/run.mjs",
-    "perf:smoke": "node --test scripts/perf/perf.test.mjs"
+    "prepare": "husky"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",

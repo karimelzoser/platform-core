@@ -88,24 +88,12 @@ importers:
       '@nestjs/platform-fastify':
         specifier: 11.2.7
         version: 11.2.7(@nestjs/common@11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2))(@nestjs/core@11.2.7(@nestjs/common@11.2.7(reflect-metadata@0.2.2)(rxjs@7.8.2))(reflect-metadata@0.2.2)(rxjs@7.8.2))
-      '@platform/ai-tools':
-        specifier: workspace:*
-        version: link:../../packages/ai-tools
-      '@platform/analytics':
-        specifier: workspace:*
-        version: link:../../packages/analytics
       '@platform/auth':
         specifier: workspace:*
         version: link:../../packages/auth
       '@platform/authorization':
         specifier: workspace:*
         version: link:../../packages/authorization
-      '@platform/automation':
-        specifier: workspace:*
-        version: link:../../packages/automation
-      '@platform/billing':
-        specifier: workspace:*
-        version: link:../../packages/billing
       '@platform/campaigns':
         specifier: workspace:*
         version: link:../../packages/campaigns
@@ -124,27 +112,12 @@ importers:
       '@platform/crm':
         specifier: workspace:*
         version: link:../../packages/crm
-      '@platform/custom-data':
-        specifier: workspace:*
-        version: link:../../packages/custom-data
       '@platform/database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@platform/developer':
-        specifier: workspace:*
-        version: link:../../packages/developer
-      '@platform/governance':
-        specifier: workspace:*
-        version: link:../../packages/governance
-      '@platform/knowledge':
-        specifier: workspace:*
-        version: link:../../packages/knowledge
       '@platform/media':
         specifier: workspace:*
         version: link:../../packages/media
-      '@platform/observability':
-        specifier: workspace:*
-        version: link:../../packages/observability
       '@platform/recovery':
         specifier: workspace:*
         version: link:../../packages/recovery
@@ -188,15 +161,9 @@ importers:
 
   apps/worker:
     dependencies:
-      '@platform/ai-tools':
-        specifier: workspace:*
-        version: link:../../packages/ai-tools
       '@platform/authorization':
         specifier: workspace:*
         version: link:../../packages/authorization
-      '@platform/automation':
-        specifier: workspace:*
-        version: link:../../packages/automation
       '@platform/campaigns':
         specifier: workspace:*
         version: link:../../packages/campaigns
@@ -212,21 +179,9 @@ importers:
       '@platform/database':
         specifier: workspace:*
         version: link:../../packages/database
-      '@platform/developer':
-        specifier: workspace:*
-        version: link:../../packages/developer
-      '@platform/governance':
-        specifier: workspace:*
-        version: link:../../packages/governance
-      '@platform/observability':
-        specifier: workspace:*
-        version: link:../../packages/observability
       '@platform/recovery':
         specifier: workspace:*
         version: link:../../packages/recovery
-      '@temporalio/activity':
-        specifier: 1.24.0
-        version: 1.24.0
       '@temporalio/client':
         specifier: 1.24.0
         version: 1.24.0
@@ -246,14 +201,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/ai-tools:
-    dependencies:
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
-  packages/analytics: {}
-
   packages/auth:
     dependencies:
       jose:
@@ -271,14 +218,6 @@ importers:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-
-  packages/automation:
-    dependencies:
-      zod:
-        specifier: 4.6.7
-        version: 4.6.7
-
-  packages/billing: {}
 
   packages/campaigns:
     dependencies:
@@ -355,8 +294,6 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
 
-  packages/custom-data: {}
-
   packages/database:
     dependencies:
       kysely:
@@ -370,26 +307,11 @@ importers:
         specifier: 8.11.10
         version: 8.11.10
 
-  packages/developer: {}
-
-  packages/governance: {}
-
-  packages/knowledge: {}
-
   packages/media:
     dependencies:
       zod:
         specifier: 4.6.7
         version: 4.6.7
-
-  packages/observability:
-    dependencies:
-      '@platform/command-execution':
-        specifier: workspace:*
-        version: link:../command-execution
-      '@platform/contracts':
-        specifier: workspace:*
-        version: link:../contracts
 
   packages/recovery:
     dependencies:
