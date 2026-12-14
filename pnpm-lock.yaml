@@ -5,7 +5,7 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  cross-spawn: 7.1.0
+  cross-spawn: 7.1.1
   fastify: 5.12.9
   postcss: 8.5.29
   yaml: 2.8.3
@@ -2169,10 +2169,10 @@ packages:
       }
     engines: { node: '>=18' }
 
-  cross-spawn@7.1.0:
+  cross-spawn@7.1.1:
     resolution:
       {
-        integrity: sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw==,
+        integrity: sha512-5C1f5EJPk6MZcJQRmWrfv8T5Vo+9H/OIZTOJdrTAZlmQDeMdmZxMQD6IHJMkvmF253SajbDvJ8UHJy3xjj9tyA==,
       }
     engines: { node: '>= 8' }
 
@@ -3092,6 +3092,7 @@ packages:
         integrity: sha512-tB/a0shZL5UZWSwsoeyqfTszONTt4k2YS0tuQioMOD180+MbombYVgzDUYHlx+gejYK6rgf08n/2Df99WY0Sxg==,
       }
     engines: { node: '>=10.0.0' }
+    deprecated: 'Package moved. Use @nats-io/nkeys instead: https://www.npmjs.com/package/@nats-io/nkeys'
 
   node-releases@2.0.58:
     resolution:
@@ -5115,7 +5116,7 @@ snapshots:
 
   cookie@1.1.1: {}
 
-  cross-spawn@7.1.0:
+  cross-spawn@7.1.1:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -5215,7 +5216,7 @@ snapshots:
       '@types/estree': 1.0.9
       ajv: 6.15.0
       chalk: 4.1.2
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.1
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 8.4.0
@@ -5264,7 +5265,7 @@ snapshots:
 
   execa@8.0.1:
     dependencies:
-      cross-spawn: 7.1.0
+      cross-spawn: 7.1.1
       get-stream: 8.0.1
       human-signals: 5.0.0
       is-stream: 3.0.0
