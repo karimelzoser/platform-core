@@ -150,7 +150,7 @@ void test('maps unknown provider failures to a safe retryable error', () => {
   assert.equal(new ConnectorError('RATE_LIMITED', true, 3_601).retryAfterSeconds, null);
 });
 
-void test('declares all planned provider families without registering production adapters', () => {
+void test('declares all planned provider families and their honest implementation states', () => {
   assert.deepEqual(
     providerBoundaries.map((boundary) => boundary.key),
     [
@@ -163,20 +163,34 @@ void test('declares all planned provider families without registering production
       'api',
       'shopify-public-app',
       'woocommerce',
+      'generic-carrier',
+      'generic-payment',
     ],
   );
   assert.equal(
     providerBoundary('meta-embedded-signup')?.implementationState,
     'DEVELOPMENT_FIXTURE',
   );
-  assert.equal(providerBoundary('email')?.implementationState, 'DEVELOPMENT_FIXTURE');
-  assert.equal(providerBoundary('shopify-public-app')?.implementationState, 'DEVELOPMENT_FIXTURE');
-  assert.equal(providerBoundary('woocommerce')?.implementationState, 'DEVELOPMENT_FIXTURE');
-  assert.equal(providerBoundary('whatsapp-cloud-api')?.implementationState, 'DEVELOPMENT_FIXTURE');
-  assert.equal(providerBoundary('instagram-messaging')?.implementationState, 'DEVELOPMENT_FIXTURE');
-  assert.equal(providerBoundary('messenger-platform')?.implementationState, 'DEVELOPMENT_FIXTURE');
-  assert.equal(providerBoundary('web-chat')?.implementationState, 'DEVELOPMENT_FIXTURE');
-  assert.equal(providerBoundary('api')?.implementationState, 'DEVELOPMENT_FIXTURE');
+  assert.equal(providerBoundary('email')?.implementationState, 'REAL_ADAPTER_FLAG_GATED');
+  assert.equal(
+    providerBoundary('shopify-public-app')?.implementationState,
+    'REAL_ADAPTER_FLAG_GATED',
+  );
+  assert.equal(providerBoundary('woocommerce')?.implementationState, 'REAL_ADAPTER_FLAG_GATED');
+  assert.equal(
+    providerBoundary('whatsapp-cloud-api')?.implementationState,
+    'REAL_ADAPTER_FLAG_GATED',
+  );
+  assert.equal(
+    providerBoundary('instagram-messaging')?.implementationState,
+    'REAL_ADAPTER_FLAG_GATED',
+  );
+  assert.equal(
+    providerBoundary('messenger-platform')?.implementationState,
+    'REAL_ADAPTER_FLAG_GATED',
+  );
+  assert.equal(providerBoundary('web-chat')?.implementationState, 'REAL_ADAPTER_FLAG_GATED');
+  assert.equal(providerBoundary('api')?.implementationState, 'REAL_ADAPTER_FLAG_GATED');
   assert.equal(providerBoundary('unknown-provider'), undefined);
 });
 
@@ -248,6 +262,7 @@ void test('the development Web Chat fixture signs webhooks and preserves outboun
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     },
   );
   const webhookSubscription = await developmentWebChatConnector.registerWebhook?.({

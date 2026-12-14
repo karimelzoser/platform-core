@@ -1,0 +1,19 @@
+[Unit]
+Description=PRENEURA platform verified backup (queue item 22)
+Documentation=file:docs/DEPLOYMENT_AND_DR.md
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Adjust to the checkout path on the host. The script reads
+# docker/vps/.env itself; no secrets belong in this unit.
+WorkingDirectory=/opt/platform-core
+ExecStart=/opt/platform-core/scripts/vps/backup.sh
+# Runs as root because it drives Docker. Prefer a dedicated user in the
+# docker group once one exists; then set User= here and chown BACKUP_DIR
+# and docker/vps/ops-state to it.
+User=root
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import {
   campaignAudienceSnapshotHash,
@@ -108,4 +109,37 @@ void test('terminal states and workflow reference shape', () => {
   for (const status of ['SCHEDULED', 'RUNNING', 'PAUSED'])
     assert.equal(campaignIsTerminal(status), false);
   assert.equal(campaignWorkflowReferenceSchema.safeParse({ workflowId: 'x' }).success, false);
+});
+
+void test('recipient key hash input is unchanged and invalid input still throws', () => {
+  // Pins the exact pre-optimisation hash input so frozen recipient
+  // identity can never silently change under the faster validator.
+  const expected = createHash('sha256')
+    .update([tenant, run, customer, 'WHATSAPP'].join(':'))
+    .digest('hex');
+  assert.equal(
+    campaignRecipientKey({
+      tenantId: tenant,
+      runId: run,
+      customerId: customer,
+      channel: 'WHATSAPP',
+    }),
+    expected,
+  );
+  assert.throws(() =>
+    campaignRecipientKey({
+      tenantId: 'nope',
+      runId: run,
+      customerId: customer,
+      channel: 'WHATSAPP',
+    }),
+  );
+  assert.throws(() =>
+    campaignRecipientKey({
+      tenantId: tenant,
+      runId: run,
+      customerId: customer,
+      channel: 'SMS' as never,
+    }),
+  );
 });

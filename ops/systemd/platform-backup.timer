@@ -1,0 +1,15 @@
+[Unit]
+Description=Daily PRENEURA platform backup
+Documentation=file:docs/DEPLOYMENT_AND_DR.md
+
+[Timer]
+# 02:30 host time daily, with jitter so backup never collides with a
+# deploy window by construction. RPO target <= 24h (docs/DEPLOYMENT_AND_DR.md);
+# PlatformBackupStale pages after 25h without a verified marker.
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=platform-backup.service
+
+[Install]
+WantedBy=timers.target

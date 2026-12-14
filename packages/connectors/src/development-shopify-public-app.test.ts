@@ -97,6 +97,7 @@ void test('Shopify public app fixture exercises webhook, sync, assets, and actio
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     },
   );
   const subscription = await developmentShopifyPublicAppConnector.registerWebhook?.({

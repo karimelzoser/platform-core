@@ -1,0 +1,15 @@
+[Unit]
+Description=Monthly PRENEURA platform restore drill
+Documentation=file:docs/DEPLOYMENT_AND_DR.md
+
+[Timer]
+# First Sunday of the month, 04:00 host time: after the daily backup,
+# outside business hours. A failed drill is a page-worthy DR signal;
+# check the report under docker/vps/ops-state/restore-drills/.
+OnCalendar=Sun *-*-01..07 04:00:00
+RandomizedDelaySec=15m
+Persistent=true
+Unit=platform-restore-drill.service
+
+[Install]
+WantedBy=timers.target

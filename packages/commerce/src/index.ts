@@ -284,6 +284,7 @@ export class CommerceService {
         permission: 'commerce.stores.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.store', id: storeId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.store.created',
           data: () => ({ storeId, defaultCurrency: validated.defaultCurrency }),
@@ -321,6 +322,7 @@ export class CommerceService {
         permission: 'commerce.products.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.product', id: productId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.product.created',
           data: () => ({ productId, storeId: validated.storeId, variantCount: variants.length }),
@@ -482,6 +484,7 @@ export class CommerceService {
         permission: 'commerce.orders.create',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.order', id: orderId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.order.created',
           data: () => ({
@@ -583,6 +586,7 @@ export class CommerceService {
         permission: 'commerce.payments.manage',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.payment', id: paymentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.payment.recorded',
           data: () => ({
@@ -659,6 +663,7 @@ export class CommerceService {
         permission: 'commerce.fulfillments.record',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.fulfillment', id: fulfillmentId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.fulfillment.created',
           data: () => ({
@@ -721,6 +726,7 @@ export class CommerceService {
         permission: 'integrations.sync.execute',
         risk: 'MEDIUM',
         resource: () => ({ type: 'commerce.provider_mapping', id: mappingId }),
+        resourceIdentity: 'generated',
         event: {
           type: 'commerce.provider_mapping.updated',
           data: () => ({

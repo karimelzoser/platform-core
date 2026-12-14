@@ -114,12 +114,212 @@ export function parseVerifiedConsentWebhook(
   return verifiedConsentWebhookSchema.safeParse(envelope.payload).data;
 }
 
+/**
+ * Canonical commerce sync command (connector increment 4). Commerce
+ * adapters normalize provider order/product/customer payloads into this
+ * bounded shape only — raw provider JSON never becomes canonical state and
+ * adapters never write the database. The worker durably records each
+ * command (deduplicated by `dedupeKey`, which binds provider, entity,
+ * external id and a hash of the normalized data, so re-syncing an
+ * unchanged external resource is an idempotent no-op) for the canonical
+ * commerce/CRM command path. Money is integer minor units (2dp).
+ */
+const commerceMoneyMinorSchema = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const commerceExternalIdSchema = z.string().min(1).max(500);
+const commerceCommandBase = {
+  kind: z.literal('commerce.sync_command'),
+  provider: z.enum(['shopify', 'woocommerce']),
+  externalId: commerceExternalIdSchema,
+  dedupeKey: z.string().min(1).max(500),
+  updatedAt: z.iso.datetime().optional(),
+};
+
+export const commerceSyncCommandSchema = z.discriminatedUnion('command', [
+  z.object({
+    ...commerceCommandBase,
+    command: z.literal('product.upsert'),
+    data: z.object({
+      title: z.string().min(1).max(500),
+      vendor: z.string().min(1).max(300).optional(),
+      productType: z.string().min(1).max(300).optional(),
+      status: z.enum(['ACTIVE', 'DRAFT', 'ARCHIVED']),
+      variants: z
+        .array(
+          z.object({
+            externalId: commerceExternalIdSchema,
+            title: z.string().min(1).max(500),
+            sku: z.string().min(1).max(300).optional(),
+            priceMinor: commerceMoneyMinorSchema,
+            // Optional: product payloads do not always carry a currency;
+            // adapters set it only when known, never a guessed default.
+            currency: z
+              .string()
+              .regex(/^[A-Z]{3}$/u)
+              .optional(),
+            inventoryQuantity: z.number().int().min(-1_000_000_000).max(1_000_000_000).optional(),
+          }),
+        )
+        .min(1)
+        .max(100),
+    }),
+  }),
+  z.object({
+    ...commerceCommandBase,
+    command: z.literal('order.upsert'),
+    data: z.object({
+      orderNumber: z.string().min(1).max(200),
+      currency: z.string().regex(/^[A-Z]{3}$/u),
+      status: z.enum(['DRAFT', 'PENDING', 'CONFIRMED', 'CANCELLED', 'CLOSED']),
+      financialStatus: z.enum([
+        'PENDING',
+        'AUTHORIZED',
+        'PARTIALLY_PAID',
+        'PAID',
+        'PARTIALLY_REFUNDED',
+        'REFUNDED',
+        'VOIDED',
+      ]),
+      fulfillmentStatus: z.enum(['UNFULFILLED', 'PARTIAL', 'FULFILLED', 'CANCELLED']),
+      totalMinor: commerceMoneyMinorSchema,
+      shippingMinor: commerceMoneyMinorSchema,
+      discountMinor: commerceMoneyMinorSchema,
+      taxMinor: commerceMoneyMinorSchema,
+      placedAt: z.iso.datetime().optional(),
+      customerExternalId: commerceExternalIdSchema.optional(),
+      lines: z
+        .array(
+          z.object({
+            externalId: commerceExternalIdSchema.optional(),
+            productExternalId: commerceExternalIdSchema.optional(),
+            variantExternalId: commerceExternalIdSchema.optional(),
+            sku: z.string().min(1).max(300).optional(),
+            title: z.string().min(1).max(500),
+            quantity: z.number().int().min(1).max(1_000_000),
+            unitPriceMinor: commerceMoneyMinorSchema,
+            discountMinor: commerceMoneyMinorSchema,
+            taxMinor: commerceMoneyMinorSchema,
+          }),
+        )
+        .max(100),
+    }),
+  }),
+  z.object({
+    ...commerceCommandBase,
+    command: z.literal('customer.upsert'),
+    data: z.object({
+      email: z.email().max(500).optional(),
+      firstName: z.string().min(1).max(150).optional(),
+      lastName: z.string().min(1).max(150).optional(),
+      displayName: z.string().min(1).max(300).optional(),
+      phone: z.string().min(1).max(100).optional(),
+    }),
+  }),
+  z.object({
+    ...commerceCommandBase,
+    command: z.literal('store.uninstalled'),
+    data: z.object({}),
+  }),
+]);
+
+export type CommerceSyncCommand = z.infer<typeof commerceSyncCommandSchema>;
+
+export function parseCommerceSyncCommand(
+  envelope: WebhookEnvelope,
+): CommerceSyncCommand | undefined {
+  return commerceSyncCommandSchema.safeParse(envelope.payload).data;
+}
+
+/**
+ * Canonical carrier tracking event (connector increment 5). The generic
+ * carrier adapter normalizes signed tracking webhooks into this bounded
+ * shape only; the worker applies it to the canonical shipment matched
+ * through the connection's carrier account (provider reference or
+ * tracking number) and records a deduped outbox event either way.
+ */
+export const shippingTrackingEventSchema = z.object({
+  kind: z.literal('shipping.tracking_event'),
+  provider: z.literal('generic-carrier'),
+  externalShipmentId: z.string().min(1).max(500).optional(),
+  trackingNumber: z.string().min(1).max(300),
+  status: z.enum([
+    'LABEL_CREATED',
+    'HANDED_OVER',
+    'IN_TRANSIT',
+    'OUT_FOR_DELIVERY',
+    'DELIVERED',
+    'EXCEPTION',
+    'RETURN_TO_SENDER',
+    'RETURNED',
+    'CANCELLED',
+  ]),
+  rawCode: z.string().min(1).max(300).optional(),
+  description: z.string().min(1).max(4_000).optional(),
+  locationName: z.string().min(1).max(500).optional(),
+  countryCode: z
+    .string()
+    .regex(/^[A-Z]{2}$/u)
+    .optional(),
+  occurredAt: z.iso.datetime().optional(),
+  dedupeKey: z.string().min(1).max(500),
+});
+
+export type ShippingTrackingEvent = z.infer<typeof shippingTrackingEventSchema>;
+
+export function parseShippingTrackingEvent(
+  envelope: WebhookEnvelope,
+): ShippingTrackingEvent | undefined {
+  return shippingTrackingEventSchema.safeParse(envelope.payload).data;
+}
+
+/**
+ * Canonical payment status event (connector increment 5). Hosted
+ * checkout only — this shape carries no card data by construction.
+ * The worker applies it to the canonical payment matched through
+ * commerce.provider_mappings (PAYMENT) when a mapping exists and
+ * records a deduped outbox event either way for reconciliation.
+ */
+export const paymentStatusEventSchema = z.object({
+  kind: z.literal('payment.status_event'),
+  provider: z.literal('generic-payment'),
+  externalPaymentId: z.string().min(1).max(500),
+  status: z.enum([
+    'PENDING',
+    'AUTHORIZED',
+    'CAPTURED',
+    'FAILED',
+    'VOIDED',
+    'PARTIALLY_REFUNDED',
+    'REFUNDED',
+  ]),
+  amountMinor: commerceMoneyMinorSchema.optional(),
+  currency: z
+    .string()
+    .regex(/^[A-Z]{3}$/u)
+    .optional(),
+  reference: z.string().min(1).max(200).optional(),
+  occurredAt: z.iso.datetime().optional(),
+  dedupeKey: z.string().min(1).max(500),
+});
+
+export type PaymentStatusEvent = z.infer<typeof paymentStatusEventSchema>;
+
+export function parsePaymentStatusEvent(envelope: WebhookEnvelope): PaymentStatusEvent | undefined {
+  return paymentStatusEventSchema.safeParse(envelope.payload).data;
+}
+
 export const outboundMessageRequestSchema = z.object({
   connectionId: z.guid(),
   providerConversationId: z.string().min(1).max(500),
   idempotencyKey: z.string().min(1).max(256),
   body: z.string().min(1).max(20_000),
   attachments: z.array(outboundAttachmentSchema).max(10).default([]),
+  /**
+   * Per-connection routing for real adapters: bounded connection settings and
+   * the opaque secret reference, resolved only at the provider-call boundary.
+   * Development fixtures ignore both. Never a raw secret value.
+   */
+  settings: z.record(z.string(), z.unknown()).optional(),
+  secretReference: z.string().min(1).max(500).optional(),
 });
 
 export type OutboundMessageRequest = z.infer<typeof outboundMessageRequestSchema>;
@@ -156,6 +356,12 @@ export const integrationSyncResultSchema = z.object({
   pages: z.number().int().min(0).max(10_000),
   items: z.number().int().min(0).max(1_000_000),
   hasMore: z.boolean(),
+  /**
+   * Canonical commands normalized from this sync page (commerce adapters).
+   * The worker records them durably in the same transaction as the sync
+   * result; adapters themselves never write the database. Bounded per page.
+   */
+  commands: z.array(commerceSyncCommandSchema).max(500).default([]),
 });
 
 export type IntegrationSyncResult = z.infer<typeof integrationSyncResultSchema>;
@@ -200,12 +406,48 @@ export type ProviderActionResult = z.infer<typeof providerActionResultSchema>;
 
 export interface Connector {
   readonly manifest: ConnectorManifest;
-  verifyWebhook(input: { headers: Headers; rawBody: Uint8Array }): Promise<boolean>;
+  /**
+   * Verify webhook authenticity. Real adapters resolve the per-connection
+   * webhook secret from `secretReference`/`settings` (never a global or
+   * fixture secret) and fail closed when it cannot be resolved.
+   */
+  verifyWebhook(input: {
+    headers: Headers;
+    rawBody: Uint8Array;
+    settings?: Record<string, unknown>;
+    secretReference?: string;
+  }): Promise<boolean>;
+  /**
+   * Optional provider subscription handshake (for example Meta's
+   * `hub.challenge` GET). Returns the challenge to echo when the presented
+   * verify token matches this connection's secret, otherwise null.
+   */
+  verifyWebhookChallenge?(input: {
+    query: Readonly<Record<string, string | undefined>>;
+    settings?: Record<string, unknown>;
+    secretReference?: string;
+  }): Promise<string | null>;
   identifyWebhook(input: { headers: Headers; body: unknown }): {
     deliveryId: string;
     eventType: string;
   };
   normalizeWebhook(input: { headers: Headers; body: unknown }): Promise<WebhookEnvelope>;
+  /**
+   * Optional multi-event fan-out: a provider delivery carrying several
+   * actionable events identifies/normalizes one bounded envelope per event
+   * (ingress persists one deduped delivery row per event; the worker
+   * selects the envelope matching the claimed row's provider delivery id).
+   * An empty list means the verified delivery carried no actionable event.
+   * Connectors without these keep the single-event contract above.
+   */
+  identifyWebhooks?(input: { headers: Headers; body: unknown }): readonly {
+    deliveryId: string;
+    eventType: string;
+  }[];
+  normalizeWebhooks?(input: {
+    headers: Headers;
+    body: unknown;
+  }): Promise<readonly WebhookEnvelope[]>;
   validateConnection(input: {
     settings: Record<string, unknown>;
     secretReference: string;
@@ -258,6 +500,29 @@ export class ConnectorRegistry {
   }
 }
 
+/** Development fixture connectors use publicly known secrets and must never run in production. */
+export function isDevelopmentConnectorKey(key: string): boolean {
+  return key.startsWith('development-');
+}
+
+/**
+ * Boot-time fail-closed assertion: a production registry must contain zero
+ * development fixture connectors. Callers invoke this immediately after
+ * building the runtime registry, before serving traffic or processing work.
+ */
+export function assertConnectorRegistrySafeForEnvironment(
+  keys: readonly string[],
+  appEnv: string,
+): void {
+  if (appEnv !== 'production') return;
+  const fixtures = keys.filter(isDevelopmentConnectorKey);
+  if (fixtures.length > 0) {
+    throw new Error(
+      `Refusing to boot in production with development connector fixtures registered: ${fixtures.join(', ')}`,
+    );
+  }
+}
+
 export { developmentApiConnector, signDevelopmentApiWebhook } from './development-api.js';
 export { developmentEmailConnector, signDevelopmentEmailWebhook } from './development-email.js';
 export { developmentMetaEmbeddedSignupConnector } from './development-meta-embedded-signup.js';
@@ -294,3 +559,96 @@ export {
   providerBoundarySchema,
 } from './provider-boundaries.js';
 export type { ProviderBoundary } from './provider-boundaries.js';
+
+export {
+  BackendSecretResolver,
+  createEnvSecretResolver,
+  EnvSecretBackend,
+  isSecretReference,
+  parseSecretReference,
+  ResolvedSecret,
+  secretReferenceFingerprint,
+  secretReferenceSchema,
+  SecretResolutionError,
+} from './secret-resolver.js';
+export type {
+  SecretBackend,
+  SecretReference,
+  SecretResolutionErrorCode,
+  SecretResolver,
+} from './secret-resolver.js';
+export {
+  createWhatsAppCloudApiConnector,
+  whatsappCloudApiManifest,
+  WHATSAPP_CLOUD_API_CONNECTOR_KEY,
+  WHATSAPP_CLOUD_API_SUPPORTED_ACTION_TYPES,
+} from './whatsapp-cloud-api.js';
+export type { WhatsAppCloudApiConnectorOptions } from './whatsapp-cloud-api.js';
+export {
+  createInstagramMessagingConnector,
+  instagramMessagingManifest,
+  INSTAGRAM_MESSAGING_CONNECTOR_KEY,
+  INSTAGRAM_MESSAGING_SUPPORTED_ACTION_TYPES,
+} from './instagram-messaging.js';
+export type { InstagramMessagingConnectorOptions } from './instagram-messaging.js';
+export {
+  createMessengerPlatformConnector,
+  messengerPlatformManifest,
+  MESSENGER_PLATFORM_CONNECTOR_KEY,
+  MESSENGER_PLATFORM_SUPPORTED_ACTION_TYPES,
+} from './messenger-platform.js';
+export type { MessengerPlatformConnectorOptions } from './messenger-platform.js';
+export {
+  createEmailConnector,
+  emailManifest,
+  EMAIL_CONNECTOR_KEY,
+  EMAIL_SUPPORTED_ACTION_TYPES,
+  MAXIMUM_EMAIL_WEBHOOK_FANOUT,
+} from './email.js';
+export type { EmailConnectorOptions } from './email.js';
+export {
+  createWebChatConnector,
+  issueWebChatSessionToken,
+  webChatManifest,
+  WEB_CHAT_CONNECTOR_KEY,
+  WEB_CHAT_SUPPORTED_ACTION_TYPES,
+} from './web-chat.js';
+export type { WebChatConnectorOptions } from './web-chat.js';
+export {
+  createGenericApiConnector,
+  genericApiManifest,
+  GENERIC_API_CONNECTOR_KEY,
+  GENERIC_API_SUPPORTED_ACTION_TYPES,
+  MAXIMUM_GENERIC_API_WEBHOOK_FANOUT,
+} from './generic-api.js';
+export type { GenericApiConnectorOptions } from './generic-api.js';
+export {
+  createShopifyConnector,
+  shopifyManifest,
+  SHOPIFY_CONNECTOR_KEY,
+  SHOPIFY_SUPPORTED_ACTION_TYPES,
+} from './shopify.js';
+export type { ShopifyConnectorOptions } from './shopify.js';
+export {
+  createWooCommerceConnector,
+  woocommerceManifest,
+  WOOCOMMERCE_CONNECTOR_KEY,
+  WOOCOMMERCE_SUPPORTED_ACTION_TYPES,
+} from './woocommerce.js';
+export type { WooCommerceConnectorOptions } from './woocommerce.js';
+
+export {
+  createCarrierConnector,
+  carrierManifest,
+  CARRIER_CONNECTOR_KEY,
+  CARRIER_SUPPORTED_ACTION_TYPES,
+} from './carrier.js';
+export type { CarrierConnectorOptions } from './carrier.js';
+export {
+  createPaymentConnector,
+  paymentManifest,
+  PAYMENT_CONNECTOR_KEY,
+  PAYMENT_SUPPORTED_ACTION_TYPES,
+} from './payment.js';
+export type { PaymentConnectorOptions } from './payment.js';
+export { signGenericProviderWebhook } from './generic-provider-common.js';

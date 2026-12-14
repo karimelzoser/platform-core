@@ -58,8 +58,12 @@ export class OpaClient {
   }
 }
 
-export function assertApprovalMatches(action: ApprovalAction, storedDigest: string): void {
-  if (approvalActionDigest(action) !== storedDigest) {
+export function assertApprovalMatches(
+  action: ApprovalAction,
+  storedDigest: string,
+  requestedBy: string,
+): void {
+  if (approvalActionDigest(action, requestedBy) !== storedDigest) {
     throw new Error('Approval action digest mismatch');
   }
 }

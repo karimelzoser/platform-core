@@ -92,6 +92,7 @@ void test('WooCommerce fixture exercises webhook, sync, assets, and action contr
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     },
   );
   const subscription = await developmentWooCommerceConnector.registerWebhook?.({

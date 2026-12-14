@@ -1,0 +1,17 @@
+# Loopback-only publishing for the production host (queue item 22).
+#
+# The existing Traefik owns 80/443 on the VPS (n8n depends on it), so the
+# platform must never bind public ports directly. With DEPLOY_EDGE=external
+# (the production default) scripts/vps/ops-lib.sh layers this override on
+# docker/vps/compose.yml: web and API are reachable on the host loopback
+# only (127.0.0.1:3300 / 127.0.0.1:3301), which is also the smoke/health
+# target. Public access arrives later as Traefik routes to these loopback
+# ports once DNS exists (docs/DEPLOYMENT_AND_DR.md, pending-Karim section).
+# Nothing else publishes a host port; infrastructure stays private.
+services:
+  web:
+    ports:
+      - '127.0.0.1:3300:3000'
+  api:
+    ports:
+      - '127.0.0.1:3301:3001'

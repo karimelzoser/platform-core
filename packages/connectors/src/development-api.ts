@@ -151,6 +151,7 @@ export const developmentApiConnector: MessagingConnector = {
       pages: 0,
       items: 0,
       hasMore: false,
+      commands: [],
     });
   },
   registerWebhook(input) {

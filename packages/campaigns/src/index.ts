@@ -41,21 +41,33 @@ export function campaignIsTerminal(status: string): boolean {
  * the same channel in the same run always maps to one recipient row, which
  * is what makes retries and replays unable to create a second send.
  */
+const GUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CAMPAIGN_CHANNELS: ReadonlySet<string> = new Set([
+  'EMAIL',
+  'WHATSAPP',
+  'MESSENGER',
+  'INSTAGRAM',
+]);
+
 export function campaignRecipientKey(input: {
   tenantId: string;
   runId: string;
   customerId: string;
   channel: CampaignChannel;
 }): string {
+  // Queue item 21 measurement: this runs once per recipient when a
+  // campaign freezes (10k+ times per schedule). Zod-parsing three GUIDs
+  // plus the channel per call dominated the schedule CPU (~160ms per
+  // 10k recipients in-process); a regex + set check keeps the same
+  // reject-invalid-input behaviour at a fraction of the cost. The hash
+  // input is byte-identical, so existing recipient keys do not change.
+  for (const value of [input.tenantId, input.runId, input.customerId])
+    if (!GUID_PATTERN.test(value))
+      throw new Error(`Invalid GUID in campaign recipient key: ${value}`);
+  if (!CAMPAIGN_CHANNELS.has(input.channel))
+    throw new Error(`Invalid channel in campaign recipient key: ${input.channel}`);
   return createHash('sha256')
-    .update(
-      [
-        z.guid().parse(input.tenantId),
-        z.guid().parse(input.runId),
-        z.guid().parse(input.customerId),
-        campaignChannelSchema.parse(input.channel),
-      ].join(':'),
-    )
+    .update([input.tenantId, input.runId, input.customerId, input.channel].join(':'))
     .digest('hex');
 }
 

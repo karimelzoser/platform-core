@@ -57,6 +57,9 @@ export class KeycloakJwtVerifier {
       issuer: this.options.issuer,
       audience: this.options.audience,
       algorithms: ['RS256', 'PS256', 'ES256'],
+      // A token without exp would otherwise verify forever if a realm or
+      // client were misconfigured to mint non-expiring access tokens.
+      requiredClaims: ['exp', 'sub'],
     });
     return keycloakClaimsSchema.parse(verified.payload) as KeycloakClaims;
   }
