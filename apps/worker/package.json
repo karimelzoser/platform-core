@@ -6,16 +6,23 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "tsx --test src/**/*.test.ts",
     "start": "node dist/main.js"
   },
   "dependencies": {
+    "@platform/ai-tools": "workspace:*",
     "@platform/authorization": "workspace:*",
+    "@platform/automation": "workspace:*",
     "@platform/campaigns": "workspace:*",
     "@platform/command-execution": "workspace:*",
     "@platform/connectors": "workspace:*",
     "@platform/contracts": "workspace:*",
     "@platform/database": "workspace:*",
+    "@platform/developer": "workspace:*",
+    "@platform/governance": "workspace:*",
+    "@platform/observability": "workspace:*",
     "@platform/recovery": "workspace:*",
+    "@temporalio/activity": "1.24.0",
     "@temporalio/client": "1.24.0",
     "@temporalio/worker": "1.24.0",
     "@temporalio/workflow": "1.24.0",

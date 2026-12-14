@@ -1,0 +1,18 @@
+{
+  "exports": {
+    ".": {
+      "default": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "name": "@platform/knowledge",
+  "private": true,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "eval": "tsx src/eval-cli.ts",
+    "test": "tsx --test src/**/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}
