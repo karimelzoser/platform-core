@@ -42,7 +42,7 @@ jobs:
       - name: Apply SQL migrations
         run: scripts/integration/migrate.sh
       - name: Verify migration and tenant-RLS behavior
-        run: scripts/integration/test-migrations.sh
+        run: sh scripts/integration/test-migrations.sh
       - run: pnpm install --frozen-lockfile
       - name: Verify Temporal restart durability
         run: scripts/integration/test-temporal-durability.sh
